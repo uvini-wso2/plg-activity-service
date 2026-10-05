@@ -30,8 +30,8 @@ type generateEmailResponse struct {
 // classified by the real classification API, replacing the old temporary
 // domain/category query params.
 //
-// ASSUMPTION (2026-09-15, not yet confirmed with team): email generation
-// is SKIPPED for Excluded prospects.
+// DECISION (2026-10-05): generation is skipped only for Excluded
+// prospects. Eligible and Monitored prospects both get a draft.
 func GenerateEmail(client eventsClient, classifier classificationClient, generator email.Generator) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		companyID, errMsg := validateParam("company_id", r.URL.Query().Get("company_id"))
