@@ -11,12 +11,13 @@ import (
 	"github.com/uvini-wso2/plg-activity-service/internal/validation"
 )
 
-// APIMGenerateEmail handles GET /apim/generate-email?company_id=...&user_id=...&email=...&domain=...&category=...
+// APIMGenerateEmail handles GET /apim/generate-email?company_id=...&user_id=...&email=...
 //
-// Mirrors GenerateEmail() (the Asgardeo handler) in structure, but uses
-// apim.Search/Normalize/Classify and email.SummarizeAPIMActivity, so it
-// correctly reads APIM's own Summary shape instead of Asgardeo's.
-func APIMGenerateEmail(client apimClient, generator email.Generator) http.HandlerFunc {
+// UPDATED (2026-10-05): same flow as APIMValidate(). The email is
+// optional; if omitted, the earliest-seen user's email is used (APIM has no
+// account-owner field). The email is classified by the real classification
+// API, replacing the old temporary domain/category query params.
+func APIMGenerateEmail(client apimClient, classifier classificationClient, generator email.Generator) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		companyID, errMsg := validateParam("company_id", r.URL.Query().Get("company_id"))
 		if errMsg != "" {
@@ -34,12 +35,6 @@ func APIMGenerateEmail(client apimClient, generator email.Generator) http.Handle
 		}
 
 		emailAddr := strings.TrimSpace(r.URL.Query().Get("email"))
-		domain := strings.TrimSpace(r.URL.Query().Get("domain"))
-		category := strings.TrimSpace(r.URL.Query().Get("category"))
-		if domain == "" || category == "" {
-			http.Error(w, `{"error":"domain and category query parameters are required"}`, http.StatusBadRequest)
-			return
-		}
 
 		criteria := apim.FilterCriteria{
 			CompanyID: companyID,
@@ -57,10 +52,25 @@ func APIMGenerateEmail(client apimClient, generator email.Generator) http.Handle
 
 		summary := apim.Normalize(result.Result.Hits, result.Result.Total)
 
+		if emailAddr == "" {
+			emailAddr = summary.FirstSeenUserEmail
+		}
+		if emailAddr == "" {
+			http.Error(w, `{"error":"email query parameter is required (no user email was found for this company)"}`, http.StatusBadRequest)
+			return
+		}
+
+		classified, err := classifier.Classify(emailAddr)
+		if err != nil {
+			slog.Error("email classification failed", "error", err)
+			http.Error(w, `{"error":"failed to classify email"}`, http.StatusBadGateway)
+			return
+		}
+
 		ec := validation.EmailClassification{
 			Email:    emailAddr,
-			Domain:   domain,
-			Category: category,
+			Domain:   classified.Domain,
+			Category: classified.Category,
 		}
 		validationResult := apim.Classify(ec, summary)
 

@@ -22,17 +22,17 @@ type generateEmailResponse struct {
 	Note           string             `json:"note,omitempty"`
 }
 
-// GenerateEmail handles GET /generate-email?company_id=...&user_id=...&email=...&domain=...&category=...
+// GenerateEmail handles GET /asgardeo/generate-email?company_id=...&user_id=...&email=...
 //
-// Runs the same Search -> Normalize -> Classify pipeline as /validate,
-// then feeds the result into a Generator (Claude) to produce a
-// personalized outreach email using the team's shared template.
+// UPDATED (2026-10-05): now uses the same flow as Validate(). The email is
+// optional; if omitted, the account's real owner email
+// (company.metadata.account_owner_email) is used. The email is then
+// classified by the real classification API, replacing the old temporary
+// domain/category query params.
 //
 // ASSUMPTION (2026-09-15, not yet confirmed with team): email generation
-// is SKIPPED for Excluded prospects — no point drafting outreach for
-// someone already decided against. Confirm if this should behave
-// differently (e.g. still generate for audit/preview purposes).
-func GenerateEmail(client eventsClient, generator email.Generator) http.HandlerFunc {
+// is SKIPPED for Excluded prospects.
+func GenerateEmail(client eventsClient, classifier classificationClient, generator email.Generator) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		companyID, errMsg := validateParam("company_id", r.URL.Query().Get("company_id"))
 		if errMsg != "" {
@@ -50,12 +50,6 @@ func GenerateEmail(client eventsClient, generator email.Generator) http.HandlerF
 		}
 
 		emailAddr := strings.TrimSpace(r.URL.Query().Get("email"))
-		domain := strings.TrimSpace(r.URL.Query().Get("domain"))
-		category := strings.TrimSpace(r.URL.Query().Get("category"))
-		if domain == "" || category == "" {
-			http.Error(w, `{"error":"domain and category query parameters are required"}`, http.StatusBadRequest)
-			return
-		}
 
 		criteria := moesif.FilterCriteria{
 			CompanyID: companyID,
@@ -73,10 +67,25 @@ func GenerateEmail(client eventsClient, generator email.Generator) http.HandlerF
 
 		summary := moesif.Normalize(result.Result.Hits)
 
+		if emailAddr == "" {
+			emailAddr = summary.AccountOwnerEmail
+		}
+		if emailAddr == "" {
+			http.Error(w, `{"error":"email query parameter is required (and no account owner email was found for this company)"}`, http.StatusBadRequest)
+			return
+		}
+
+		classified, err := classifier.Classify(emailAddr)
+		if err != nil {
+			slog.Error("email classification failed", "error", err)
+			http.Error(w, `{"error":"failed to classify email"}`, http.StatusBadGateway)
+			return
+		}
+
 		ec := validation.EmailClassification{
 			Email:    emailAddr,
-			Domain:   domain,
-			Category: category,
+			Domain:   classified.Domain,
+			Category: classified.Category,
 		}
 		validationResult := validation.Classify(ec, summary)
 
