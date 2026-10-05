@@ -170,7 +170,7 @@ Confirmed response shape (verified via Postman and curl, 2026-09-29/30):
 - No authentication/login tracking, confirmed across Prod/Dev/Staging/Test.
 - `session_token` is the request IP, not a session ID.
 - Real `action_name` values: `organization_created`, `user_created`, `organization_subscribed`, `Onboarding-Step-Completed`, `Onboarding-Started`, `Onboarding-Skipped`, `Onboarding-Completed`, `Onboarding-Step-Back`.
-- Test companies for the owner-email fallback: `wayfinderenterprise` (multi-user, owner `anuradhak@wso2.com`), `roadsidecoderytt` (`eon55dude@gmail.com`), `orgsacma` (`pushpendarsingh5809@gmail.com`).
+- Test companies for the owner-email fallback: `wayfinderenterprise` (multi-user, WSO2-internal owner), `roadsidecoderytt` (single user, personal gmail owner), `orgsacma` (personal gmail owner).
 
 **APIM (api-platform / "Bijira")**
 - Product URLs are `console.bijira.dev`; the company name is at `company.metadata.name`.
