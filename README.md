@@ -2,7 +2,7 @@
 
 A Go HTTP service that retrieves and interprets product activity from Moesif, classifies prospect emails, and decides whether they are worth CS outreach, across multiple SaaS products, for use in the PLG (Product-Led Growth) outreach tool.
 
-**Status (2026-10-05):** Asgardeo and APIM are both fully built for activity retrieval, real email classification, and validation. Both support `company_id`-only lookups, so the caller does not need to supply an email (confirmed with the team as the real PLG-insights usage). Email generation (Phase 03) is built and tested with mocks for both products but is blocked on a real Claude API key, and the `generate-email` endpoints have not yet been moved onto the real classification flow (see "Open items").
+**Status (2026-10-05):** Asgardeo and APIM are both fully built for activity retrieval, real email classification, and validation. Both support `company_id`-only lookups, so the caller does not need to supply an email (confirmed with the team as the real PLG-insights usage). Email generation (Phase 03) is built and tested with mocks for both products, uses the same real classification flow and `company_id`-only lookup as the validate endpoints, and is blocked only on a real Claude API key.
 
 ---
 
@@ -89,7 +89,7 @@ Build a personalized outreach email with Claude from the prospect's activity, us
 
 **Status:** built and tested with mocks for both products. A live call reaches the real Claude request and fails gracefully because there is no `ANTHROPIC_API_KEY` (not available to interns directly; a shared team key or a Choreo GenAI connection may be needed).
 
-**Known gap:** these two handlers still take `domain` and `category` as query parameters. They have not been moved to the real classification API or `company_id`-only email discovery that the validate endpoints now use.
+Parameters are the same as the validate endpoints (`company_id`/`user_id`, optional `email`). The email is classified by the real classification API and discovered the same way when omitted (updated 2026-10-05).
 
 ---
 
