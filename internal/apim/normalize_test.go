@@ -153,19 +153,6 @@ func TestNormalize_QuickStartSelectedProduct(t *testing.T) {
 		t.Errorf("expected Context = trial, got %q", summary.ProductActivity.Context)
 	}
 }
-
-func TestNormalize_QuickStartCompleted_NoSkip(t *testing.T) {
-	hits := []RawHit{
-		{Source: RawSource{ActionName: ActionNameLandingSignInSucceeded, Request: RawRequest{Time: "2026-09-14T08:30:00.000"}}},
-	}
-
-	summary := Normalize(hits, 1)
-
-	if !summary.ProductActivity.QuickStartCompleted {
-		t.Error("expected QuickStartCompleted = true when no skip event is present")
-	}
-}
-
 func TestNormalize_QuickStartCompleted_WithSkip(t *testing.T) {
 	hits := []RawHit{
 		{Source: RawSource{ActionName: ActionNameQuickStartSkipped, Request: RawRequest{Time: "2026-09-14T08:30:00.000"}}},
@@ -251,5 +238,83 @@ func TestNormalize_ComponentLifecycleFlags(t *testing.T) {
 	}
 	if !summary.ProductActivity.ComponentKeyGenerated {
 		t.Error("expected ComponentKeyGenerated = true")
+	}
+}
+
+// An account with no quick-start activity must NOT read as completed.
+func TestNormalize_QuickStartCompleted_NoQuickStartActivity(t *testing.T) {
+	hits := []RawHit{
+		{Source: RawSource{ActionName: ActionNameLandingSignInSucceeded, Request: RawRequest{Time: "2026-09-14T08:30:00.000"}}},
+	}
+
+	summary := Normalize(hits, 1)
+
+	if summary.ProductActivity.QuickStartCompleted {
+		t.Error("expected QuickStartCompleted = false when there is no quick-start activity (a sign-in alone is not progress)")
+	}
+}
+
+func TestNormalize_QuickStartCompleted_NoEvents(t *testing.T) {
+	summary := Normalize([]RawHit{}, 0)
+
+	if summary.ProductActivity.QuickStartCompleted {
+		t.Error("expected QuickStartCompleted = false when there are no events at all")
+	}
+}
+
+func TestNormalize_QuickStartCompleted_RealProgressNoSkip(t *testing.T) {
+	progressActions := []string{
+		ActionNameQuickStartSelectedProduct,
+		ActionNameQuickStartAttemptedSource,
+		ActionNameQuickStartSelectedSource,
+		ActionNameQuickStartValidatedSource,
+		ActionNameQuickStartSelectedGateway,
+	}
+
+	for _, action := range progressActions {
+		t.Run(action, func(t *testing.T) {
+			hits := []RawHit{
+				{Source: RawSource{ActionName: action, Request: RawRequest{Time: "2026-09-14T08:30:00.000"}}},
+			}
+
+			summary := Normalize(hits, 1)
+
+			if !summary.ProductActivity.QuickStartCompleted {
+				t.Errorf("expected QuickStartCompleted = true for real progress (%s) with no skip", action)
+			}
+		})
+	}
+}
+
+// A FAILED validation attempt still counts as progress (the "any outcome" assumption).
+func TestNormalize_QuickStartCompleted_FailedValidationStillCounts(t *testing.T) {
+	hits := []RawHit{
+		{
+			Source: RawSource{
+				ActionName: ActionNameQuickStartValidatedSource,
+				Request:    RawRequest{Time: "2026-09-14T08:30:00.000"},
+				Metadata:   RawMetadata{Outcome: "malformed-url"},
+			},
+		},
+	}
+
+	summary := Normalize(hits, 1)
+
+	if !summary.ProductActivity.QuickStartCompleted {
+		t.Error("expected QuickStartCompleted = true even when the validation outcome was a failure")
+	}
+}
+
+// A skip overrides progress.
+func TestNormalize_QuickStartCompleted_ProgressButSkipped(t *testing.T) {
+	hits := []RawHit{
+		{Source: RawSource{ActionName: ActionNameQuickStartSelectedProduct, Request: RawRequest{Time: "2026-09-14T08:30:00.000"}}},
+		{Source: RawSource{ActionName: ActionNameQuickStartSkipped, Request: RawRequest{Time: "2026-09-14T08:31:00.000"}}},
+	}
+
+	summary := Normalize(hits, 2)
+
+	if summary.ProductActivity.QuickStartCompleted {
+		t.Error("expected QuickStartCompleted = false when a skip event is present, even alongside real progress")
 	}
 }

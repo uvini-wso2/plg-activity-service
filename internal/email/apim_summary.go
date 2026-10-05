@@ -26,10 +26,11 @@ func SummarizeAPIMActivity(s apim.Summary) string {
 
 	pa := s.ProductActivity
 
+	// Only state what we can back up. QuickStartCompleted is false both for
+	// "skipped" and for "never started", so a false value can't support a
+	// claim like "skipped partway" in an outreach email.
 	if pa.QuickStartCompleted {
 		lines = append(lines, "Completed the quick-start guide.")
-	} else {
-		lines = append(lines, "Did not complete the quick-start guide (skipped partway).")
 	}
 
 	if pa.QuickStartSelectedProduct {

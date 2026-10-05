@@ -110,9 +110,14 @@ func Normalize(hits []RawHit, total int) Summary {
 	var earliest, latest time.Time
 	var quickStartSkipped, componentCreatedStart, componentCreatedEnd bool
 	var selfHostedAPIInvokedCount int
+	var quickStartProgressSeen bool
 
 	for _, hit := range hits {
 		src := hit.Source
+
+		if isQuickStartProgressAction(src.ActionName) {
+			quickStartProgressSeen = true
+		}
 
 		if summary.OrganizationName == "" && src.Company.Metadata.Name != "" {
 			summary.OrganizationName = src.Company.Metadata.Name
@@ -170,7 +175,14 @@ func Normalize(hits []RawHit, total int) Summary {
 		}
 	}
 
-	summary.ProductActivity.QuickStartCompleted = !quickStartSkipped
+	// QuickStartCompleted: REDEFINED (2026-10-05) per team feedback. It used
+	// to be true whenever no skip event existed, which also made it true for
+	// accounts that never touched the quick start at all. Now it needs
+	// positive evidence of quick-start progress AND no skip.
+	// ASSUMPTION: any outcome of a validation attempt (success or failure,
+	// e.g. "malformed-url") counts as progress, since even a failed attempt
+	// proves a real action was taken.
+	summary.ProductActivity.QuickStartCompleted = quickStartProgressSeen && !quickStartSkipped
 	summary.ProductActivity.APICreated = componentCreatedStart && componentCreatedEnd
 
 	if !latest.IsZero() {
@@ -209,4 +221,29 @@ func Normalize(hits []RawHit, total int) Summary {
 
 func parseAPIMTime(raw string) (time.Time, error) {
 	return time.Parse("2006-01-02T15:04:05.000", raw)
+}
+
+// Real quick-start event names found via direct Moesif search (2026-10-02).
+// Used ONLY as evidence of quick-start progress for QuickStartCompleted,
+// not captured as separate fields yet. ActionNameQuickStartValidation above
+// is the older, incorrect guess for the validation event. Fixing it for
+// ValidationSource/ValidationOutcome is waiting on team confirmation.
+const (
+	ActionNameQuickStartValidatedSource = "QuickStart-Validated-Source"
+	ActionNameQuickStartSelectedGateway = "QuickStart-Selected-Gateway"
+)
+
+// isQuickStartProgressAction reports whether an action is real forward
+// progress through the quick-start flow. Sign-ins and page views don't
+// count, and neither does QuickStart-Skipped, which is handled separately.
+func isQuickStartProgressAction(name string) bool {
+	switch name {
+	case ActionNameQuickStartSelectedProduct,
+		ActionNameQuickStartAttemptedSource,
+		ActionNameQuickStartSelectedSource,
+		ActionNameQuickStartValidatedSource,
+		ActionNameQuickStartSelectedGateway:
+		return true
+	}
+	return false
 }
