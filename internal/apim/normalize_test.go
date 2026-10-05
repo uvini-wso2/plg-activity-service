@@ -190,29 +190,6 @@ func TestNormalize_APICreated_OnlyStartPresent(t *testing.T) {
 	}
 }
 
-func TestNormalize_QuickStartFunnelMetadata(t *testing.T) {
-	hits := []RawHit{
-		{Source: RawSource{ActionName: ActionNameQuickStartAttemptedSource, Request: RawRequest{Time: "2026-09-14T08:30:00.000"}, Metadata: RawMetadata{Method: "import"}}},
-		{Source: RawSource{ActionName: ActionNameQuickStartValidation, Request: RawRequest{Time: "2026-09-14T08:31:00.000"}, Metadata: RawMetadata{Source: "github", Outcome: "success"}}},
-		{Source: RawSource{ActionName: ActionNameQuickStartSelectedSource, Request: RawRequest{Time: "2026-09-14T08:32:00.000"}, Metadata: RawMetadata{Source: "github"}}},
-	}
-
-	summary := Normalize(hits, 3)
-
-	if summary.ProductActivity.AttemptedSourceMethod != "import" {
-		t.Errorf("expected AttemptedSourceMethod = import, got %q", summary.ProductActivity.AttemptedSourceMethod)
-	}
-	if summary.ProductActivity.ValidationSource != "github" {
-		t.Errorf("expected ValidationSource = github, got %q", summary.ProductActivity.ValidationSource)
-	}
-	if summary.ProductActivity.ValidationOutcome != "success" {
-		t.Errorf("expected ValidationOutcome = success, got %q", summary.ProductActivity.ValidationOutcome)
-	}
-	if summary.ProductActivity.SelectedSource != "github" {
-		t.Errorf("expected SelectedSource = github, got %q", summary.ProductActivity.SelectedSource)
-	}
-}
-
 func TestNormalize_ComponentLifecycleFlags(t *testing.T) {
 	hits := []RawHit{
 		{Source: RawSource{ActionName: ActionNameGatewayActivated, Request: RawRequest{Time: "2026-09-14T08:30:00.000"}}},

@@ -11,7 +11,6 @@ const (
 	ActionNameComponentCreatedStart     = "Component-Created-Start"
 	ActionNameComponentCreatedEnd       = "Component-Created-End"
 	ActionNameQuickStartAttemptedSource = "QuickStart-Attempted-Source"
-	ActionNameQuickStartValidation      = "QuickStart-Validation"
 	ActionNameQuickStartSelectedSource  = "QuickStart-Selected-Source"
 	ActionNameGatewayActivated          = "Gateway-Activated"
 	ActionNameComponentDeployed         = "Component-Deployed"
@@ -59,8 +58,6 @@ type ProductActivity struct {
 	APICreated bool `json:"apiCreated"`
 
 	AttemptedSourceMethod string `json:"attemptedSourceMethod,omitempty"`
-	ValidationSource      string `json:"validationSource,omitempty"`
-	ValidationOutcome     string `json:"validationOutcome,omitempty"`
 	SelectedSource        string `json:"selectedSource,omitempty"`
 
 	GatewayActivated      bool `json:"gatewayActivated"`
@@ -140,9 +137,6 @@ func Normalize(hits []RawHit, total int) Summary {
 			componentCreatedEnd = true
 		case ActionNameQuickStartAttemptedSource:
 			summary.ProductActivity.AttemptedSourceMethod = src.Metadata.Method
-		case ActionNameQuickStartValidation:
-			summary.ProductActivity.ValidationSource = src.Metadata.Source
-			summary.ProductActivity.ValidationOutcome = src.Metadata.Outcome
 		case ActionNameQuickStartSelectedSource:
 			summary.ProductActivity.SelectedSource = src.Metadata.Source
 		case ActionNameGatewayActivated:
@@ -223,11 +217,10 @@ func parseAPIMTime(raw string) (time.Time, error) {
 	return time.Parse("2006-01-02T15:04:05.000", raw)
 }
 
-// Real quick-start event names found via direct Moesif search (2026-10-02).
-// Used ONLY as evidence of quick-start progress for QuickStartCompleted,
-// not captured as separate fields yet. ActionNameQuickStartValidation above
-// is the older, incorrect guess for the validation event. Fixing it for
-// ValidationSource/ValidationOutcome is waiting on team confirmation.
+// Used ONLY as evidence of quick-start progress for QuickStartCompleted.
+// The team confirmed (2026-10-05) that QuickStart-Validated-Source adds
+// little beyond showing the user progressed, so validationSource and
+// validationOutcome were dropped rather than fixed.
 const (
 	ActionNameQuickStartValidatedSource = "QuickStart-Validated-Source"
 	ActionNameQuickStartSelectedGateway = "QuickStart-Selected-Gateway"
