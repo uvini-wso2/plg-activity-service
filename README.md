@@ -198,21 +198,50 @@ internal/handler/         HTTP handlers
 
 ## Choreo deployment
 
-- Access to WSO2's Choreo org is granted.
-- Go is a native build preset (no Docker needed). Secrets move from `.env` into Choreo's encrypted configuration, added in the console after deployment.
-- A `.choreo/component.yaml` declaring the port is still needed.
-- The target Choreo project is not yet confirmed.
-- A deployed service cannot use the sandbox classification token, so production auth must be sorted first.
+**Status (2026-10-06):** the deployment files are in the repo, but no Choreo component has been created yet. Creating it waits on confirmation of the target project and on production access to the classification API.
+
+**Files**
+
+| File | Purpose |
+|---|---|
+| `Dockerfile` | Two-stage build: compile with Go, run on Alpine. Installs CA certificates and `tzdata`, and runs as numeric user `10001`. |
+| `.dockerignore` | Keeps `.env`, `.git`, test binaries and the README out of the build. |
+| `.choreo/component.yaml` | Declares one REST endpoint on port 8081, visible within the organization. |
+| `.env.example` | Template of every variable the service reads (placeholders only). |
+
+**Why a Dockerfile build instead of Choreo's Go buildpack:** the main package is in `cmd/server`, and Choreo's documented Go sample has `main.go` at the project root. The docs don't say how the Go buildpack finds a main package elsewhere. A Dockerfile also installs timezone data explicitly. `time.LoadLocation("Asia/Colombo")` silently falls back to UTC when an image has no timezone database, so timestamps would show UTC with no error.
+
+**Choreo rules for Dockerfile builds:** the `USER` must be a numeric ID between 10000 and 20000. `component.yaml` goes in `.choreo/` at the build context root. The build fails on CRITICAL CVEs in the image. A private repo needs the Choreo Apps GitHub authorization, and Auto Deploy on Commit is on by default.
+
+**Component settings:** Service, name `plg-activity-service`, buildpack Dockerfile, Dockerfile path `/Dockerfile`, component directory `/`, port `8081`, branch `main`. Proposed location is the Customer Success project (not yet confirmed with the team).
+
+**Configs & Secrets** (set in the Choreo console, per environment):
+
+| Type | Variables |
+|---|---|
+| Secret | `ASGARDEO_MOESIF_API_KEY`, `APIM_MOESIF_API_KEY`, `CLASSIFICATION_API_AUTH_VALUE`, `ANTHROPIC_API_KEY` (when available) |
+| ConfigMap | `MOESIF_BASE_URL`, `CLASSIFICATION_API_BASE_URL`, `CLASSIFICATION_API_AUTH_HEADER` |
+
+Do not set `PORT` or `ENABLE_RAW_ACTIVITY_ROUTES`.
+
+**Routes in a deployment:** `/asgardeo/validate`, `/apim/validate`, `/asgardeo/generate-email`, `/apim/generate-email` and `/health`. The raw `/events` routes are not registered. `schemaFilePath` is omitted from `component.yaml`, so Choreo routes every path; an OpenAPI file can later restrict this to chosen routes.
+
+**After the first deploy:**
+1. `/health` should return `{"status":"ok"}`.
+2. Run the same validate request locally and on Choreo: `firstSeen`/`lastActivity` must match. A difference means timezone data is missing.
+3. Anything that reaches classification needs a valid token. Sandbox tokens last about 10 minutes.
+
+**Assumptions to verify:** `basePath: /` is a first guess; if deployed paths return 404, adjust it. `Organization` visibility should be confirmed with the team.
 
 ---
 
 ## Open items
 
-1. Production authentication for the classification API (only a ~10-minute sandbox key exists).
+1. Production authentication for the classification API (only a ~10-minute sandbox key exists), or access through a Choreo connection.
 2. A Claude API key or a Choreo GenAI connection.
-3. Which Choreo project to deploy into.
-4. Move the `generate-email` handlers onto the real classification flow and `company_id`-only email discovery.
-5. Moesif keys for the remaining three SaaS products.
+3. Confirm the Choreo project and environment before creating the component.
+4. A read-only Asgardeo Moesif key (the current one can also create and delete data; the service only reads).
+5. Decide whether to publish only the validate routes with an OpenAPI schema, instead of routing every path.
 6. The CS-engineer review flow for generated emails (likely a portal concern).
 7. APIM email discovery is a heuristic; revisit if a better field appears.
 
