@@ -9,3 +9,4 @@ endpoints:
     type: REST
     networkVisibilities:
       - Organization
+    schemaFilePath: openapi.yaml

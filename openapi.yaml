@@ -1,0 +1,146 @@
+openapi: 3.0.1
+info:
+  title: PLG Activity Service
+  description: "Decides whether a prospect is worth CS outreach, using Moesif product activity and email classification. One validate endpoint per product."
+  version: 1.0.0
+paths:
+  /asgardeo/validate:
+    get:
+      operationId: asgardeoValidate
+      summary: Validate an Asgardeo prospect
+      description: "Returns the outcome (Eligible, Monitored or Excluded), the reasons, and the activity summary. Give company_id or user_id. The email is optional because the service finds the account owner's email itself."
+      parameters:
+        - $ref: "#/components/parameters/CompanyId"
+        - $ref: "#/components/parameters/UserId"
+        - $ref: "#/components/parameters/Email"
+      responses:
+        "200":
+          description: "Validation result"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationResult"
+        "400":
+          description: "Invalid parameter, no company_id or user_id, or no email could be found"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "Moesif or the classification API failed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /apim/validate:
+    get:
+      operationId: apimValidate
+      summary: Validate an APIM prospect
+      description: "Same as the Asgardeo endpoint, using APIM activity. If no email is given, the earliest-seen user's email is used."
+      parameters:
+        - $ref: "#/components/parameters/CompanyId"
+        - $ref: "#/components/parameters/UserId"
+        - $ref: "#/components/parameters/Email"
+      responses:
+        "200":
+          description: "Validation result"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationResult"
+        "400":
+          description: "Invalid parameter, no company_id or user_id, or no email could be found"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "Moesif or the classification API failed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /health:
+    get:
+      operationId: health
+      summary: Health check
+      responses:
+        "200":
+          description: "Service is running"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+components:
+  parameters:
+    CompanyId:
+      name: company_id
+      in: query
+      required: false
+      description: "Moesif company identifier. At least one of company_id or user_id is required."
+      schema:
+        type: string
+    UserId:
+      name: user_id
+      in: query
+      required: false
+      description: "Moesif user identifier. Not always a UUID."
+      schema:
+        type: string
+    Email:
+      name: email
+      in: query
+      required: false
+      description: "Optional. If omitted, the service finds an email from the activity data."
+      schema:
+        type: string
+  schemas:
+    ValidationResult:
+      type: object
+      required:
+        - outcome
+        - tags
+        - domain
+      properties:
+        outcome:
+          type: string
+          enum:
+            - PLG CS Eligible
+            - PLG CS Monitored
+            - PLG CS Excluded
+        tags:
+          type: array
+          items:
+            type: string
+          example:
+            - Corporate Domain
+        email:
+          type: string
+        domain:
+          type: string
+        organizationName:
+          type: string
+        firstSeen:
+          type: string
+          description: "Sri Lankan time. Empty when there is no activity in the last 30 days."
+        lastActivity:
+          type: string
+        timezone:
+          type: string
+        countryName:
+          type: string
+        productActivity:
+          type: object
+          description: "Product-specific activity signals. The fields differ between Asgardeo and APIM."
+          additionalProperties: true
+        eventsFound:
+          type: integer
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
