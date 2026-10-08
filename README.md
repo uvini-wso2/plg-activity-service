@@ -2,7 +2,7 @@
 
 A Go HTTP service that retrieves and interprets product activity from Moesif, classifies prospect emails, and decides whether they are worth CS outreach, across multiple SaaS products, for use in the PLG (Product-Led Growth) outreach tool.
 
-**Status (2026-10-05):** Asgardeo and APIM are both fully built for activity retrieval, real email classification, and validation. Both support `company_id`-only lookups, so the caller does not need to supply an email (confirmed with the team as the real PLG-insights usage). Email generation (Phase 03) is built and tested with mocks for both products, uses the same real classification flow and `company_id`-only lookup as the validate endpoints, and is blocked only on a real Claude API key.
+**Status (2026-10-07):** Asgardeo and APIM are both fully built for activity retrieval, real email classification, and validation. Both support `company_id`-only lookups, so the caller does not need to supply an email (confirmed with the team as the real PLG-insights usage). Email generation (Phase 03) is built and tested with mocks for both products, uses the same real classification flow and `company_id`-only lookup as the validate endpoints, and is blocked only on a real Claude API key. Deployment of the two validate endpoints to Choreo was approved on 2026-10-07 (see [Choreo deployment](#choreo-deployment)).
 
 ---
 
@@ -30,6 +30,8 @@ go test ./...
 ## Public API (exposed to the PLG portal)
 
 Per team decision (2026-09-16, refined 2026-09-29), the public surface is `/asgardeo/validate`, `/apim/validate`, `/asgardeo/generate-email` and `/apim/generate-email`. The raw activity endpoints are internal-only (see below).
+
+The first Choreo deployment exposes only the two validate endpoints and `/health`. The `generate-email` endpoints will be exposed once a Claude key is available (see [Choreo deployment](#choreo-deployment)).
 
 ### `GET /asgardeo/validate` and `GET /apim/validate`
 
@@ -87,7 +89,7 @@ If neither an explicit email nor a discoverable one exists, the endpoint returns
 
 Build a personalized outreach email with Claude from the prospect's activity, using the shared template. Generation is skipped for `Excluded` prospects. For APIM, the activity summary sent to Claude only states quick-start completion when `quickStartCompleted` is true, because `false` can mean either "skipped" or "never started".
 
-**Status:** built and tested with mocks for both products. A live call reaches the real Claude request and fails gracefully because there is no `ANTHROPIC_API_KEY` (not available to interns directly; a shared team key or a Choreo GenAI connection may be needed).
+**Status:** built and tested with mocks for both products. A live call reaches the real Claude request and fails gracefully because there is no `ANTHROPIC_API_KEY` (not available to interns directly; a shared team key or a Choreo GenAI connection may be needed). Not yet listed in `openapi.yaml`, so not exposed by the Choreo deployment.
 
 Parameters are the same as the validate endpoints (`company_id`/`user_id`, optional `email`). The email is classified by the real classification API and discovered the same way when omitted (updated 2026-10-05).
 
@@ -137,7 +139,7 @@ Confirmed response shape (verified via Postman and curl, 2026-09-29/30):
 
 `signals` uses **camelCase**, not the snake_case assumed from early examples. This was caught by testing before any code depended on it.
 
-**Authentication is unresolved for real use.** The only credential tested is a `Test-Key` header carrying a JWT marked `"keytype": "SANDBOX"`, which expires about 10 minutes after it is issued. The header name and value are configurable (`CLASSIFICATION_API_AUTH_HEADER`/`_VALUE`), so switching to the production method is a config change, not a code change.
+**Authentication is unresolved for real use.** The only credential tested is a `Test-Key` header carrying a JWT marked `"keytype": "SANDBOX"`, which expires about 10 minutes after it is issued. The header name and value are configurable (`CLASSIFICATION_API_AUTH_HEADER`/`_VALUE`), so switching to the production method is a config change, not a code change. Until production access exists, a deployed `/validate` works only for about 10 minutes after a fresh sandbox token is set.
 
 ---
 
@@ -148,6 +150,7 @@ Confirmed response shape (verified via Postman and curl, 2026-09-29/30):
 - **`company_id` over `user_id` for APIM searches.** Most detailed console events carry `company_id`, and some carry no `user_id` at all (2026-09-22). Accepted limitation: for some accounts (e.g. `aloyayribedding`) certain real events carry no `company_id`, so a `company_id` search can miss their activity. Its `productActivity` can therefore read all-false even though the account is real; the outcome was still correct only because its email was corporate.
 - **`selfHostedApiInvokedCount` is not used for eligibility (2026-09-29).** In 50 real deployment-choice events, every one was `"saas"`, and all 5 accounts tested returned 0, including clearly engaged ones. Eligibility uses lifecycle signals instead.
 - **Why the two products find the email differently.** Asgardeo has a real owner field; APIM does not.
+- **Only approved routes are exposed in Choreo.** `component.yaml` points to an OpenAPI schema so the deployment publishes exactly the approved routes rather than every path the server registers.
 
 ---
 
@@ -198,7 +201,7 @@ internal/handler/         HTTP handlers
 
 ## Choreo deployment
 
-**Status (2026-10-06):** the deployment files are in the repo, but no Choreo component has been created yet. Creating it waits on confirmation of the target project and on production access to the classification API.
+**Status (2026-10-07):** the deployment files are in the repo. Deployment of the two validate endpoints was approved on 2026-10-07. The component is being created in the **Customer Success** project; the first target environment (OnPrem-Stage or Azure-Staging) is being confirmed with the team. Production access to the classification API is still pending (see [Open items](#open-items)).
 
 **Files**
 
@@ -206,14 +209,15 @@ internal/handler/         HTTP handlers
 |---|---|
 | `Dockerfile` | Two-stage build: compile with Go, run on Alpine. Installs CA certificates and `tzdata`, and runs as numeric user `10001`. |
 | `.dockerignore` | Keeps `.env`, `.git`, test binaries and the README out of the build. |
-| `.choreo/component.yaml` | Declares one REST endpoint on port 8081, visible within the organization. |
+| `.choreo/component.yaml` | Declares one REST endpoint on port 8081, visible within the organization, and points to `openapi.yaml` via `schemaFilePath`. |
+| `openapi.yaml` | OpenAPI schema at the repo root listing the routes Choreo exposes: `/asgardeo/validate`, `/apim/validate` and `/health`. |
 | `.env.example` | Template of every variable the service reads (placeholders only). |
 
 **Why a Dockerfile build instead of Choreo's Go buildpack:** the main package is in `cmd/server`, and Choreo's documented Go sample has `main.go` at the project root. The docs don't say how the Go buildpack finds a main package elsewhere. A Dockerfile also installs timezone data explicitly. `time.LoadLocation("Asia/Colombo")` silently falls back to UTC when an image has no timezone database, so timestamps would show UTC with no error.
 
-**Choreo rules for Dockerfile builds:** the `USER` must be a numeric ID between 10000 and 20000. `component.yaml` goes in `.choreo/` at the build context root. The build fails on CRITICAL CVEs in the image. A private repo needs the Choreo Apps GitHub authorization, and Auto Deploy on Commit is on by default.
+**Choreo rules for Dockerfile builds:** the `USER` must be a numeric ID between 10000 and 20000. `component.yaml` goes in `.choreo/` at the build context root. The build fails on CRITICAL CVEs in the image. A private repo needs the Choreo Apps GitHub authorization (grant access to this repository only), and Auto Deploy on Commit is on by default.
 
-**Component settings:** Service, name `plg-activity-service`, buildpack Dockerfile, Dockerfile path `/Dockerfile`, component directory `/`, port `8081`, branch `main`. Proposed location is the Customer Success project (not yet confirmed with the team).
+**Component settings:** Service, name `plg-activity-service`, buildpack Dockerfile, Dockerfile path `/Dockerfile`, component directory `/`, port `8081`, branch `main`, **Auto Deploy on Commit off** (so pushes don't redeploy automatically). Location: the Customer Success project.
 
 **Configs & Secrets** (set in the Choreo console, per environment):
 
@@ -224,14 +228,14 @@ internal/handler/         HTTP handlers
 
 Do not set `PORT` or `ENABLE_RAW_ACTIVITY_ROUTES`.
 
-**Routes in a deployment:** `/asgardeo/validate`, `/apim/validate`, `/asgardeo/generate-email`, `/apim/generate-email` and `/health`. The raw `/events` routes are not registered. `schemaFilePath` is omitted from `component.yaml`, so Choreo routes every path; an OpenAPI file can later restrict this to chosen routes.
+**Routes in a deployment:** `component.yaml` sets `schemaFilePath: openapi.yaml`, so only the routes in `openapi.yaml` are exposed: `/asgardeo/validate`, `/apim/validate` and `/health`. The `generate-email` routes exist in the code but are not exposed until they are added to `openapi.yaml`. The raw `/events` routes are not registered.
 
 **After the first deploy:**
 1. `/health` should return `{"status":"ok"}`.
 2. Run the same validate request locally and on Choreo: `firstSeen`/`lastActivity` must match. A difference means timezone data is missing.
 3. Anything that reaches classification needs a valid token. Sandbox tokens last about 10 minutes.
 
-**Assumptions to verify:** `basePath: /` is a first guess; if deployed paths return 404, adjust it. `Organization` visibility should be confirmed with the team.
+**Assumptions to verify:** `basePath: /` is a first guess; if deployed paths return 404, adjust it. `Organization` visibility should be confirmed with the team. Also to confirm on the first deploy: outbound network access to Moesif and the classification API from the target environment, that the `golang:1.27-alpine` builder image tag resolves, the required Choreo permissions, and how the PLG portal authenticates to the deployed API.
 
 ---
 
@@ -239,11 +243,10 @@ Do not set `PORT` or `ENABLE_RAW_ACTIVITY_ROUTES`.
 
 1. Production authentication for the classification API (only a ~10-minute sandbox key exists), or access through a Choreo connection.
 2. A Claude API key or a Choreo GenAI connection.
-3. Confirm the Choreo project and environment before creating the component.
+3. Confirm the first Choreo environment (OnPrem-Stage or Azure-Staging). The project (Customer Success) is confirmed.
 4. A read-only Asgardeo Moesif key (the current one can also create and delete data; the service only reads).
-5. Decide whether to publish only the validate routes with an OpenAPI schema, instead of routing every path.
-6. The CS-engineer review flow for generated emails (likely a portal concern).
-7. APIM email discovery is a heuristic; revisit if a better field appears.
+5. The CS-engineer review flow for generated emails (likely a portal concern).
+6. APIM email discovery is a heuristic; revisit if a better field appears.
 
 ---
 
