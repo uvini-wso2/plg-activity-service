@@ -8,5 +8,5 @@ endpoints:
       port: 8081
     type: REST
     networkVisibilities:
-      - Organization
+      - Public
     schemaFilePath: openapi.yaml
