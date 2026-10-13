@@ -78,6 +78,9 @@ func TestNormalize(t *testing.T) {
 	if !summary.ProductActivity.HasCompletedOnboarding {
 		t.Error("expected ProductActivity.HasCompletedOnboarding to be true (Onboarding-Completed event present)")
 	}
+	if summary.ProductActivity.OnboardingSkipped {
+		t.Error("expected OnboardingSkipped = false: a later completion overrides earlier skips")
+	}
 	if summary.ProductActivity.SkippedStepNumber == nil {
 		t.Fatal("expected SkippedStepNumber to be set, got nil")
 	}
@@ -115,6 +118,9 @@ func TestNormalize_SingleEvent(t *testing.T) {
 	}
 	if summary.ProductActivity.HasCompletedOnboarding {
 		t.Error("expected HasCompletedOnboarding = false (no Onboarding-Completed event)")
+	}
+	if !summary.ProductActivity.OnboardingSkipped {
+		t.Error("expected OnboardingSkipped = true (a skip event and no completion)")
 	}
 }
 
@@ -237,5 +243,77 @@ func TestNormalize_NoGeoData(t *testing.T) {
 	}
 	if summary.ProductActivity.OnboardingSetupType != "" {
 		t.Errorf("expected OnboardingSetupType = \"\" (no wizard_path present), got %q", summary.ProductActivity.OnboardingSetupType)
+	}
+}
+
+// --- Onboarding completed / skipped scenarios (2026-10-13) ---
+
+func asgEv(action, wizardPath string, day int) RawHit {
+	return RawHit{Source: RawSource{
+		ActionName: action,
+		Request:    RawRequest{Time: "2026-10-1" + string(rune('0'+day)) + "T05:00:00.000"},
+		Metadata:   RawMetadata{WizardPath: wizardPath},
+	}}
+}
+
+// Finished the full wizard: completed, not skipped.
+func TestNormalize_Onboarding_Completed(t *testing.T) {
+	hits := []RawHit{
+		asgEv(ActionNameOrganizationCreated, "", 0),
+		asgEv(ActionNameOnboardingStepCompleted, "full_setup", 1),
+		asgEv(ActionNameOnboardingCompleted, "full_setup", 2),
+	}
+
+	pa := Normalize(hits).ProductActivity
+
+	if !pa.HasCompletedOnboarding || pa.OnboardingSkipped {
+		t.Errorf("expected completed=true, skipped=false; got completed=%v skipped=%v", pa.HasCompletedOnboarding, pa.OnboardingSkipped)
+	}
+}
+
+// Completed some steps, then left without finishing or pressing Skip:
+// "left halfway" counts as skipped.
+func TestNormalize_Onboarding_LeftHalfway(t *testing.T) {
+	hits := []RawHit{
+		asgEv(ActionNameOrganizationCreated, "", 0),
+		asgEv(ActionNameOnboardingStepCompleted, "full_setup", 1),
+	}
+
+	pa := Normalize(hits).ProductActivity
+
+	if pa.HasCompletedOnboarding || !pa.OnboardingSkipped {
+		t.Errorf("expected completed=false, skipped=true; got completed=%v skipped=%v", pa.HasCompletedOnboarding, pa.OnboardingSkipped)
+	}
+}
+
+// Only account events (organization/user created), no wizard step at all:
+// neither completed nor skipped ("did nothing").
+func TestNormalize_Onboarding_DidNothing(t *testing.T) {
+	hits := []RawHit{
+		asgEv(ActionNameOrganizationCreated, "", 0),
+		asgEv(ActionNameUserCreated, "", 1),
+	}
+
+	pa := Normalize(hits).ProductActivity
+
+	if pa.HasCompletedOnboarding || pa.OnboardingSkipped {
+		t.Errorf("expected completed=false, skipped=false; got completed=%v skipped=%v", pa.HasCompletedOnboarding, pa.OnboardingSkipped)
+	}
+}
+
+// The preview path follows previewCountsAsCompleted (pending team decision).
+func TestNormalize_Onboarding_PreviewPath(t *testing.T) {
+	hits := []RawHit{
+		asgEv(ActionNameOnboardingStepCompleted, "preview", 0),
+		asgEv(ActionNameOnboardingCompleted, "preview", 1),
+	}
+
+	pa := Normalize(hits).ProductActivity
+
+	if pa.HasCompletedOnboarding != previewCountsAsCompleted {
+		t.Errorf("expected HasCompletedOnboarding = %v for the preview path, got %v", previewCountsAsCompleted, pa.HasCompletedOnboarding)
+	}
+	if pa.OnboardingSkipped == previewCountsAsCompleted {
+		t.Errorf("expected OnboardingSkipped = %v for the preview path, got %v", !previewCountsAsCompleted, pa.OnboardingSkipped)
 	}
 }

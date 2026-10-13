@@ -25,6 +25,16 @@ const (
 	ActionNameAPICall               = "api_call"
 )
 
+// wizardPathPreview is the wizard_path value for the short "Preview the
+// login experience" path, which creates nothing (a pre-built Try It app).
+const wizardPathPreview = "preview"
+
+// previewCountsAsCompleted decides whether finishing the PREVIEW path counts
+// as completing onboarding. PENDING TEAM DECISION (2026-10-13): kept true so
+// behaviour is unchanged until confirmed; flip to false if preview users
+// should be treated as having skipped instead.
+const previewCountsAsCompleted = true
+
 // sriLankaLocation is used to format ALL output timestamps in Sri Lankan
 // time, since the CS team operating this system is based in Sri Lanka
 // (team decision, 2026-09-16). This is separate from the "timezone" and
@@ -50,7 +60,15 @@ type ProductActivity struct {
 	// Onboarding-Completed event occurred — the full wizard finished, not
 	// just one step. Distinct from ApplicationCreated (any single step
 	// done) and independent of SkippedStepNumber below (2026-09-15).
+	// Whether a completed PREVIEW path counts is set by
+	// previewCountsAsCompleted (2026-10-13).
 	HasCompletedOnboarding bool `json:"hasCompletedOnboarding"`
+	// OnboardingSkipped: NEW (2026-10-13), the Asgardeo counterpart of
+	// APIM's quickStartSkipped. True if the user pressed Skip in the
+	// wizard, OR completed at least one step and left without finishing
+	// (team decision: "left halfway" is treated as skipped). Always false
+	// when onboarding was completed.
+	OnboardingSkipped bool `json:"onboardingSkipped"`
 	// SkippedStepNumber / SkippedStepName still track the most recent
 	// Onboarding-Skipped event, if any — used by validation logic to
 	// detect "started but stopped at an identifiable point". nil means no
@@ -88,6 +106,7 @@ func Normalize(hits []RawHit) Summary {
 	var summary Summary
 	var earliest, latest time.Time
 	var latestSkipTime time.Time
+	var skipEventSeen, onboardingCompletedSeen bool
 
 	for _, hit := range hits {
 		src := hit.Source
@@ -108,8 +127,9 @@ func Normalize(hits []RawHit) Summary {
 		case ActionNameOnboardingStepCompleted:
 			summary.ProductActivity.ApplicationCreated = true
 		case ActionNameOnboardingCompleted:
-			summary.ProductActivity.HasCompletedOnboarding = true
+			onboardingCompletedSeen = true
 		case ActionNameOnboardingSkipped:
+			skipEventSeen = true
 			if timeErr == nil && (latestSkipTime.IsZero() || eventTime.After(latestSkipTime)) {
 				latestSkipTime = eventTime
 				summary.ProductActivity.SkippedStepNumber = src.Metadata.StepNumber
@@ -128,6 +148,24 @@ func Normalize(hits []RawHit) Summary {
 			}
 		}
 	}
+
+	// HasCompletedOnboarding: a real Onboarding-Completed event. Unlike
+	// APIM's quick start, the Asgardeo wizard can be reopened from the Home
+	// page, so a completion after an earlier skip still counts as completed.
+	completed := onboardingCompletedSeen
+	if completed && !previewCountsAsCompleted &&
+		summary.ProductActivity.OnboardingSetupType == wizardPathPreview {
+		completed = false
+	}
+	summary.ProductActivity.HasCompletedOnboarding = completed
+
+	// OnboardingSkipped (2026-10-13): pressed Skip, or completed at least one
+	// step and did not finish. "Started" deliberately uses
+	// Onboarding-Step-Completed (a real click), NOT Onboarding-Started, which
+	// may fire automatically when the wizard opens (to be confirmed) and
+	// would wrongly mark users who only saw the wizard as skipped.
+	summary.ProductActivity.OnboardingSkipped = !completed &&
+		(skipEventSeen || summary.ProductActivity.ApplicationCreated)
 
 	if !latest.IsZero() {
 		summary.LastActivity = latest.In(sriLankaLocation).Format(timeOutputLayout)
