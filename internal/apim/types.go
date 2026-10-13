@@ -86,4 +86,8 @@ type RawMetadata struct {
 	Outcome         string `json:"outcome"`
 	DeploymentModel string `json:"deployment_model"`
 	Context         string `json:"context"`
+	// Location: CONFIRMED real (2026-10-13 signup exploration). "QS" on
+	// events fired inside the quick start; "project-grid" / "component-form"
+	// or absent for the same events fired from the console.
+	Location string `json:"location"`
 }

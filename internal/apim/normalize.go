@@ -35,6 +35,21 @@ const (
 	//   ActionNameLandingViewedPage       = "Landing-Viewed-Page"
 )
 
+// locationQuickStart is the metadata.location value on events fired inside
+// the quick start. CONFIRMED in the 2026-10-13 signup exploration: the same
+// events fired from the console carry "project-grid", "component-form" or
+// no location at all.
+const locationQuickStart = "QS"
+
+// quickStartCompletionEvents: ALL of these must be seen with
+// location == "QS" for the quick start to count as completed (agreed with
+// the team, 2026-10-13). Kept as one list so the rule is a one-line change.
+var quickStartCompletionEvents = []string{
+	ActionNameComponentCreatedEnd,
+	ActionNameComponentDeployed,
+	ActionNameComponentTested,
+}
+
 var sriLankaLocation = func() *time.Location {
 	loc, err := time.LoadLocation("Asia/Colombo")
 	if err != nil {
@@ -48,6 +63,10 @@ const timeOutputLayout = "January 2, 2006 3:04 PM"
 // ProductActivity holds signals specific to APIM.
 type ProductActivity struct {
 	QuickStartCompleted bool `json:"quickStartCompleted"`
+	// QuickStartSkipped: NEW (2026-10-13). True if the user pressed Skip, OR
+	// started the quick start and left without completing it (team decision:
+	// "left halfway" is treated as skipped).
+	QuickStartSkipped bool `json:"quickStartSkipped"`
 
 	QuickStartSelectedProduct bool   `json:"quickStartSelectedProduct"`
 	DeploymentModel           string `json:"deploymentModel,omitempty"`
@@ -105,15 +124,21 @@ const meaningfulActivityThreshold = 400
 func Normalize(hits []RawHit, total int) Summary {
 	var summary Summary
 	var earliest, latest time.Time
-	var quickStartSkipped, componentCreatedStart, componentCreatedEnd bool
+	var quickStartSkipEvent, componentCreatedStart, componentCreatedEnd bool
 	var selfHostedAPIInvokedCount int
 	var quickStartProgressSeen bool
+	// quickStartEventsSeen records which completion events were seen
+	// INSIDE the quick start (location == "QS").
+	quickStartEventsSeen := map[string]bool{}
 
 	for _, hit := range hits {
 		src := hit.Source
 
 		if isQuickStartProgressAction(src.ActionName) {
 			quickStartProgressSeen = true
+		}
+		if src.Metadata.Location == locationQuickStart {
+			quickStartEventsSeen[src.ActionName] = true
 		}
 
 		if summary.OrganizationName == "" && src.Company.Metadata.Name != "" {
@@ -122,7 +147,7 @@ func Normalize(hits []RawHit, total int) Summary {
 
 		switch src.ActionName {
 		case ActionNameQuickStartSkipped:
-			quickStartSkipped = true
+			quickStartSkipEvent = true
 		case ActionNameQuickStartSelectedProduct:
 			summary.ProductActivity.QuickStartSelectedProduct = true
 			if src.Metadata.DeploymentModel != "" {
@@ -169,14 +194,28 @@ func Normalize(hits []RawHit, total int) Summary {
 		}
 	}
 
-	// QuickStartCompleted: REDEFINED (2026-10-05) per team feedback. It used
-	// to be true whenever no skip event existed, which also made it true for
-	// accounts that never touched the quick start at all. Now it needs
-	// positive evidence of quick-start progress AND no skip.
-	// ASSUMPTION: any outcome of a validation attempt (success or failure,
-	// e.g. "malformed-url") counts as progress, since even a failed attempt
-	// proves a real action was taken.
-	summary.ProductActivity.QuickStartCompleted = quickStartProgressSeen && !quickStartSkipped
+	// QuickStartCompleted: REDEFINED (2026-10-13) after the signup
+	// exploration showed the 2026-10-05 rule ("any progress and no skip")
+	// marked users who LEFT HALFWAY as completed. There is no dedicated
+	// "quick start completed" event (Finish only sends a page view), so
+	// completion is inferred: every event in quickStartCompletionEvents
+	// must be seen with location == "QS", and there must be no skip event.
+	completed := !quickStartSkipEvent
+	for _, action := range quickStartCompletionEvents {
+		if !quickStartEventsSeen[action] {
+			completed = false
+			break
+		}
+	}
+	summary.ProductActivity.QuickStartCompleted = completed
+
+	// QuickStartSkipped: NEW (2026-10-13). Team decision: a user who started
+	// the quick start but left before completing it is treated as skipped,
+	// the same as pressing Skip. "Started" = any real quick-start progress
+	// event (see isQuickStartProgressAction).
+	summary.ProductActivity.QuickStartSkipped = quickStartSkipEvent ||
+		(quickStartProgressSeen && !completed)
+
 	summary.ProductActivity.APICreated = componentCreatedStart && componentCreatedEnd
 
 	if !latest.IsZero() {
@@ -192,17 +231,13 @@ func Normalize(hits []RawHit, total int) Summary {
 	// HasMeaningfulActivity: REDEFINED (2026-09-29) — confirmed with the
 	// team that selfHostedApiInvokedCount should NOT be used for this,
 	// since 100% of real accounts checked use SaaS deployment (which
-	// structurally can never produce self-hosted API calls). The field
-	// itself is kept above for reference/visibility, just no longer
-	// drives this decision.
+	// structurally can never produce self-hosted API calls).
 	//
-	// PROPOSAL, NOT EXPLICITLY CONFIRMED: the team confirmed what to
-	// REMOVE, not what to replace it with. This uses the other confirmed
-	// real lifecycle signals — same philosophy as Asgardeo's
-	// meaningful-activity check: "has this account done something
-	// substantial enough for CS to reference." Any one of these real
-	// milestones counts. Confirm with the team before relying on this
-	// exact combination for real decisions.
+	// Any one of the real lifecycle signals below counts. NOTE (2026-10-13):
+	// the signup exploration showed Gateway-Activated fires automatically
+	// when the quick start's deploy page loads (counts all "0"). The team
+	// decided to keep it in this check anyway, so a user who left at that
+	// step reads as having meaningful activity.
 	summary.ProductActivity.HasMeaningfulActivity = summary.ProductActivity.APICreated ||
 		summary.ProductActivity.GatewayActivated ||
 		summary.ProductActivity.ComponentDeployed ||
@@ -217,7 +252,7 @@ func parseAPIMTime(raw string) (time.Time, error) {
 	return time.Parse("2006-01-02T15:04:05.000", raw)
 }
 
-// Used ONLY as evidence of quick-start progress for QuickStartCompleted.
+// Quick-start progress events that are not tracked as their own fields.
 // The team confirmed (2026-10-05) that QuickStart-Validated-Source adds
 // little beyond showing the user progressed, so validationSource and
 // validationOutcome were dropped rather than fixed.
@@ -227,8 +262,10 @@ const (
 )
 
 // isQuickStartProgressAction reports whether an action is real forward
-// progress through the quick-start flow. Sign-ins and page views don't
-// count, and neither does QuickStart-Skipped, which is handled separately.
+// progress through the quick-start flow — i.e. the user STARTED it. Used
+// for QuickStartSkipped (started but not completed). Sign-ins and page
+// views don't count, and neither does QuickStart-Skipped, which is handled
+// separately.
 func isQuickStartProgressAction(name string) bool {
 	switch name {
 	case ActionNameQuickStartSelectedProduct,
