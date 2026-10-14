@@ -1,0 +1,7 @@
+Subject: Getting started with {{product_name}}
+
+I wanted to reach out and see how your {{product_name}} setup is going.
+
+If you're currently working through the configuration or testing an integration, our team can help with the technical side of things, whether that's {{help_topics}}, or something specific to your use case.
+
+If you have a question or have run into something that doesn't look right, just reply to this email with the details. We'll be happy to take a look.

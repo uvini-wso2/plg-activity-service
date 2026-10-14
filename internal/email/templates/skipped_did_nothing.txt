@@ -1,0 +1,7 @@
+Subject: Getting started with {{product_name}}
+
+I wanted to check in and see how you're getting on with {{product_name}}.
+
+If you'd like a hand getting started, our team can walk you through a setup that fits your use case, whether that's {{help_topics}}.
+
+If you're not sure where to begin, just reply to this email with a line about what you're trying to set up. We'll be happy to point you in the right direction.

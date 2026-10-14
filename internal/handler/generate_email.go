@@ -12,14 +12,44 @@ import (
 )
 
 // generateEmailResponse is the shared response shape for both the
-// successful and skipped-generation cases, so the JSON contract stays
-// consistent either way (GeneratedEmail/Note use omitempty so only the
-// relevant one appears).
+// generated and skipped-generation cases, so the JSON contract stays
+// consistent either way.
+//
+// CHANGED (2026-10-14): the single generatedEmail string is replaced by
+// template + subject + body. "template" says which outreach template was
+// chosen from the prospect's activity. "note" explains anything left out
+// (e.g. the stage tip when no Anthropic key is configured) or why
+// generation was skipped.
 type generateEmailResponse struct {
-	Outcome        validation.Outcome `json:"outcome"`
-	Tags           []string           `json:"tags"`
-	GeneratedEmail string             `json:"generatedEmail,omitempty"`
-	Note           string             `json:"note,omitempty"`
+	Outcome  validation.Outcome `json:"outcome"`
+	Tags     []string           `json:"tags"`
+	Template email.TemplateID   `json:"template,omitempty"`
+	Subject  string             `json:"subject,omitempty"`
+	Body     string             `json:"body,omitempty"`
+	Note     string             `json:"note,omitempty"`
+}
+
+// writeGeneratedEmail renders the chosen template and writes the response.
+// Shared by the Asgardeo and APIM handlers.
+func writeGeneratedEmail(w http.ResponseWriter, product email.Product, signals email.Signals, outcome validation.Outcome, tags []string, generator email.Generator) {
+	templateID := email.Select(product, signals)
+
+	rendered, note, err := email.Render(product, templateID, generator)
+	if err != nil {
+		slog.Error("email rendering failed", "product", product, "template", templateID, "error", err)
+		http.Error(w, `{"error":"failed to generate email"}`, http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(generateEmailResponse{
+		Outcome:  outcome,
+		Tags:     tags,
+		Template: rendered.Template,
+		Subject:  rendered.Subject,
+		Body:     rendered.Body,
+		Note:     note,
+	})
 }
 
 // GenerateEmail handles GET /asgardeo/generate-email?company_id=...&user_id=...&email=...
@@ -32,6 +62,10 @@ type generateEmailResponse struct {
 //
 // DECISION (2026-10-05): generation is skipped only for Excluded
 // prospects. Eligible and Monitored prospects both get a draft.
+//
+// UPDATED (2026-10-14): the email now comes from a fixed template chosen
+// by the prospect's onboarding progress (see email.Select). Claude only
+// writes the stage tip, where the template has one.
 func GenerateEmail(client eventsClient, classifier classificationClient, generator email.Generator) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		companyID, errMsg := validateParam("company_id", r.URL.Query().Get("company_id"))
@@ -89,9 +123,8 @@ func GenerateEmail(client eventsClient, classifier classificationClient, generat
 		}
 		validationResult := validation.Classify(ec, summary)
 
-		w.Header().Set("Content-Type", "application/json")
-
 		if validationResult.Outcome == validation.OutcomeExcluded {
+			w.Header().Set("Content-Type", "application/json")
 			json.NewEncoder(w).Encode(generateEmailResponse{
 				Outcome: validationResult.Outcome,
 				Tags:    validationResult.Tags,
@@ -100,25 +133,12 @@ func GenerateEmail(client eventsClient, classifier classificationClient, generat
 			return
 		}
 
-		prompt := email.Prompt{
-			OrganizationName: summary.OrganizationName,
-			Outcome:          string(validationResult.Outcome),
-			Tags:             validationResult.Tags,
-			ActivitySummary:  email.SummarizeActivity(summary),
-			EmailTemplate:    email.DefaultTemplate,
+		// Asgardeo has no events after onboarding, so HasActivity stays
+		// false: "skipped, did something" is API Platform only.
+		signals := email.Signals{
+			Completed: summary.ProductActivity.HasCompletedOnboarding,
+			Skipped:   summary.ProductActivity.OnboardingSkipped,
 		}
-
-		generated, err := generator.Generate(prompt)
-		if err != nil {
-			slog.Error("email generation failed", "error", err)
-			http.Error(w, `{"error":"failed to generate email"}`, http.StatusBadGateway)
-			return
-		}
-
-		json.NewEncoder(w).Encode(generateEmailResponse{
-			Outcome:        validationResult.Outcome,
-			Tags:           validationResult.Tags,
-			GeneratedEmail: generated,
-		})
+		writeGeneratedEmail(w, email.ProductAsgardeo, signals, validationResult.Outcome, validationResult.Tags, generator)
 	}
 }

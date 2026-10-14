@@ -17,6 +17,10 @@ import (
 // optional; if omitted, the earliest-seen user's email is used (APIM has no
 // account-owner field). The email is classified by the real classification
 // API, replacing the old temporary domain/category query params.
+//
+// UPDATED (2026-10-14): the email now comes from a fixed template chosen
+// by the prospect's quick-start progress and activity (see email.Select).
+// Claude only writes the stage tip, where the template has one.
 func APIMGenerateEmail(client apimClient, classifier classificationClient, generator email.Generator) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		companyID, errMsg := validateParam("company_id", r.URL.Query().Get("company_id"))
@@ -74,9 +78,8 @@ func APIMGenerateEmail(client apimClient, classifier classificationClient, gener
 		}
 		validationResult := apim.Classify(ec, summary)
 
-		w.Header().Set("Content-Type", "application/json")
-
 		if validationResult.Outcome == validation.OutcomeExcluded {
+			w.Header().Set("Content-Type", "application/json")
 			json.NewEncoder(w).Encode(generateEmailResponse{
 				Outcome: validationResult.Outcome,
 				Tags:    validationResult.Tags,
@@ -85,25 +88,12 @@ func APIMGenerateEmail(client apimClient, classifier classificationClient, gener
 			return
 		}
 
-		prompt := email.Prompt{
-			OrganizationName: summary.OrganizationName,
-			Outcome:          string(validationResult.Outcome),
-			Tags:             validationResult.Tags,
-			ActivitySummary:  email.SummarizeAPIMActivity(summary),
-			EmailTemplate:    email.DefaultTemplate,
+		pa := summary.ProductActivity
+		signals := email.Signals{
+			Completed:   pa.QuickStartCompleted,
+			Skipped:     pa.QuickStartSkipped,
+			HasActivity: pa.HasMeaningfulActivity,
 		}
-
-		generated, err := generator.Generate(prompt)
-		if err != nil {
-			slog.Error("email generation failed", "error", err)
-			http.Error(w, `{"error":"failed to generate email"}`, http.StatusBadGateway)
-			return
-		}
-
-		json.NewEncoder(w).Encode(generateEmailResponse{
-			Outcome:        validationResult.Outcome,
-			Tags:           validationResult.Tags,
-			GeneratedEmail: generated,
-		})
+		writeGeneratedEmail(w, email.ProductAPIM, signals, validationResult.Outcome, validationResult.Tags, generator)
 	}
 }

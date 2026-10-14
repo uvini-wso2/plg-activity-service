@@ -4,11 +4,20 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/uvini-wso2/plg-activity-service/internal/apim"
 	"github.com/uvini-wso2/plg-activity-service/internal/classification"
 )
+
+func apimHit(action, location, minute string) apim.RawHit {
+	return apim.RawHit{Source: apim.RawSource{
+		ActionName: action,
+		Request:    apim.RawRequest{Time: "2026-10-13T05:" + minute + ":00.000"},
+		Metadata:   apim.RawMetadata{Location: location},
+	}}
+}
 
 func TestAPIMGenerateEmail_MissingIdentifiers(t *testing.T) {
 	mock := &mockAPIMClient{}
@@ -59,44 +68,78 @@ func TestAPIMGenerateEmail_ExcludedSkipsGeneration(t *testing.T) {
 	if body["outcome"] != "PLG CS Excluded" {
 		t.Errorf("expected outcome = PLG CS Excluded, got %v", body["outcome"])
 	}
-	if _, exists := body["generatedEmail"]; exists {
-		t.Error("expected NO generatedEmail field for an Excluded prospect")
+	for _, field := range []string{"template", "subject", "body"} {
+		if _, exists := body[field]; exists {
+			t.Errorf("expected NO %s field for an Excluded prospect", field)
+		}
 	}
 }
 
-func TestAPIMGenerateEmail_EligibleGeneratesEmail(t *testing.T) {
-	mock := &mockAPIMClient{
-		Response: apim.SearchResponse{
-			Result: apim.HitsResult{
-				Hits:  []apim.RawHit{{Source: apim.RawSource{ActionName: apim.ActionNameGatewayActivated, Request: apim.RawRequest{Time: "2026-09-14T08:30:00.000"}}}},
-				Total: 1,
-			},
-		},
+// One test per template, using event sequences from the real test accounts.
+func TestAPIMGenerateEmail_TemplateSelection(t *testing.T) {
+	upToDeployPage := []apim.RawHit{
+		apimHit(apim.ActionNameQuickStartSelectedProduct, "QS", "00"),
+		apimHit(apim.ActionNameComponentCreatedStart, "QS", "00"),
+		apimHit(apim.ActionNameQuickStartSelectedSource, "QS", "01"),
+		apimHit(apim.ActionNameGatewayActivated, "", "02"),
 	}
-	classifier := &mockClassificationClient{
-		Response: classification.Response{Domain: "gmail.com", Category: classification.CategoryPersonal},
-	}
-	gen := &mockGenerator{Response: "Hi there, saw you activated your gateway..."}
-	req := httptest.NewRequest(http.MethodGet, "/apim/generate-email?company_id=company_456&email=jane@gmail.com", nil)
-	rec := httptest.NewRecorder()
+	completed := append(append([]apim.RawHit{}, upToDeployPage...),
+		apimHit(apim.ActionNameComponentCreatedEnd, "QS", "03"),
+		apimHit(apim.ActionNameComponentDeployed, "QS", "03"),
+		apimHit(apim.ActionNameComponentTested, "QS", "04"),
+	)
 
-	APIMGenerateEmail(mock, classifier, gen)(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected status 200, got %d, body=%s", rec.Code, rec.Body.String())
+	cases := []struct {
+		name         string
+		hits         []apim.RawHit
+		wantTemplate string
+		wantClaude   bool
+	}{
+		{"completed (orgimalna)", completed, "completed", true},
+		{"left at deploy page (org11ui)", upToDeployPage, "skipped_did_something", true},
+		{"skipped, did nothing (org23wa)", []apim.RawHit{apimHit(apim.ActionNameQuickStartSkipped, "QS", "00")}, "skipped_did_nothing", false},
+		{"skipped, built in console (orgui)", []apim.RawHit{
+			apimHit(apim.ActionNameQuickStartSkipped, "QS", "00"),
+			apimHit(apim.ActionNameComponentCreatedStart, "project-grid", "01"),
+			apimHit(apim.ActionNameComponentCreatedEnd, "component-form", "02"),
+			apimHit(apim.ActionNameComponentDeployed, "", "02"),
+		}, "skipped_did_something", true},
+		{"did nothing", []apim.RawHit{apimHit(apim.ActionNameLandingSignInSucceeded, "", "00")}, "did_nothing", false},
 	}
 
-	var body map[string]interface{}
-	json.Unmarshal(rec.Body.Bytes(), &body)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			mock := &mockAPIMClient{Response: apim.SearchResponse{Result: apim.HitsResult{Hits: c.hits, Total: len(c.hits)}}}
+			classifier := &mockClassificationClient{
+				Response: classification.Response{Domain: "acme.com", Category: classification.CategoryCorporate},
+			}
+			gen := &mockGenerator{Response: "A good next step for many teams is reviewing rate limits."}
+			req := httptest.NewRequest(http.MethodGet, "/apim/generate-email?company_id=company_456&email=jane@acme.com", nil)
+			rec := httptest.NewRecorder()
 
-	if body["outcome"] != "PLG CS Eligible" {
-		t.Errorf("expected outcome = PLG CS Eligible, got %v", body["outcome"])
-	}
-	if body["generatedEmail"] != "Hi there, saw you activated your gateway..." {
-		t.Errorf("expected generatedEmail to match the generator's response, got %v", body["generatedEmail"])
-	}
-	if gen.LastCall.ActivitySummary == "" {
-		t.Error("expected the generator to receive a non-empty APIM activity summary")
+			APIMGenerateEmail(mock, classifier, gen)(rec, req)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("expected status 200, got %d, body=%s", rec.Code, rec.Body.String())
+			}
+			var body map[string]interface{}
+			json.Unmarshal(rec.Body.Bytes(), &body)
+
+			if body["template"] != c.wantTemplate {
+				t.Errorf("expected template = %s, got %v", c.wantTemplate, body["template"])
+			}
+			if body["subject"] != "Getting started with WSO2 API Platform" {
+				t.Errorf("unexpected subject %v", body["subject"])
+			}
+			text, _ := body["body"].(string)
+			if strings.Contains(text, "{{") {
+				t.Errorf("leftover placeholder in body: %q", text)
+			}
+			calledClaude := gen.LastCall.Template != ""
+			if calledClaude != c.wantClaude {
+				t.Errorf("generator called = %v, want %v", calledClaude, c.wantClaude)
+			}
+		})
 	}
 }
 
@@ -151,10 +194,14 @@ func TestAPIMGenerateEmail_ClassificationError(t *testing.T) {
 	}
 }
 
-func TestAPIMGenerateEmail_GeneratorError(t *testing.T) {
-	mock := &mockAPIMClient{
-		Response: apim.SearchResponse{Result: apim.HitsResult{Hits: []apim.RawHit{}, Total: 0}},
+// CHANGED (2026-10-14): a generator failure no longer fails the request.
+func TestAPIMGenerateEmail_GeneratorErrorStillReturnsEmail(t *testing.T) {
+	hits := []apim.RawHit{
+		apimHit(apim.ActionNameQuickStartSkipped, "QS", "00"),
+		apimHit(apim.ActionNameComponentCreatedStart, "project-grid", "01"),
+		apimHit(apim.ActionNameComponentCreatedEnd, "component-form", "02"),
 	}
+	mock := &mockAPIMClient{Response: apim.SearchResponse{Result: apim.HitsResult{Hits: hits, Total: len(hits)}}}
 	classifier := &mockClassificationClient{
 		Response: classification.Response{Domain: "acme.com", Category: classification.CategoryCorporate},
 	}
@@ -164,7 +211,12 @@ func TestAPIMGenerateEmail_GeneratorError(t *testing.T) {
 
 	APIMGenerateEmail(mock, classifier, gen)(rec, req)
 
-	if rec.Code != http.StatusBadGateway {
-		t.Errorf("expected status 502, got %d", rec.Code)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", rec.Code)
+	}
+	var body map[string]interface{}
+	json.Unmarshal(rec.Body.Bytes(), &body)
+	if body["body"] == nil || body["note"] == nil {
+		t.Errorf("expected a body and a note, got %v", body)
 	}
 }

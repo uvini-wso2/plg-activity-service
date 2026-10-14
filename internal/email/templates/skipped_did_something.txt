@@ -1,0 +1,9 @@
+Subject: Getting started with {{product_name}}
+
+I wanted to reach out and see how your {{product_name}} setup is going.
+
+If you're setting things up for your own APIs, teams at this point often look at {{next_steps}}. Our team can help with any of these, or with the technical side of {{help_topics}}.
+
+{{stage_tip}}
+
+If you have a question or have run into something that doesn't look right, just reply to this email with the details. We'll be happy to take a look.

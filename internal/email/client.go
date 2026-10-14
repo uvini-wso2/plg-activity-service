@@ -12,6 +12,8 @@ import (
 
 // Config holds settings for the real Anthropic API client.
 type Config struct {
+	// APIKey comes from the ANTHROPIC_API_KEY environment variable (a
+	// Choreo secret). Never hard-code it.
 	APIKey string
 	// Model — CONFIRM the exact current model string against Anthropic's
 	// docs before going live; not yet verified since API access is still
@@ -32,21 +34,27 @@ func NewClient(cfg Config) *Client {
 	}
 }
 
-// systemPrompt instructs Claude to work ONLY from provided data — matches
-// the "analyse only provided data, don't invent info" principle from the
-// architecture doc.
-const systemPrompt = `You are helping a Customer Success engineer write a short, genuine outreach email to a product signup.
+// systemPrompt: REWRITTEN (2026-10-14). Claude only writes ONE general tip
+// for the prospect's stage; the rest of the email is fixed, reviewed text.
+// It is never given the prospect's activity, so it cannot reveal it.
+const systemPrompt = `You write one short tip that goes into a Customer Success outreach email to someone who recently signed up for a product.
 
 Rules:
-- Use ONLY the information provided below. Do not invent details about the person, their company, or their usage.
-- If information is insufficient to personalize a claim, omit it rather than guessing.
-- Keep the tone warm and low-pressure, not salesy.
-- Base the email on the provided template, adapting it to reference the prospect's actual activity where relevant.`
+- Write exactly one sentence, under 30 words, plain text. No greeting, no sign-off, no quotation marks.
+- Make it a general, practical suggestion that suits the stage described, about the product named.
+- Only suggest things from the help topics or next steps provided. Do not invent features.
+- Never mention or hint at anything the reader did, viewed, skipped or set up. Do not write "I saw", "I noticed", "I can see", "you already", "your API" or similar, and do not mention specific steps, names or times.
+- Keep the tone friendly, helpful and low-pressure, not salesy.
+- Output only the sentence.`
 
 func (c *Client) Generate(p Prompt) (string, error) {
+	if strings.TrimSpace(c.cfg.APIKey) == "" {
+		return "", ErrNoAPIKey
+	}
+
 	reqBody := map[string]interface{}{
 		"model":      c.cfg.Model,
-		"max_tokens": 1024,
+		"max_tokens": 200,
 		"system":     systemPrompt,
 		"messages": []map[string]string{
 			{"role": "user", "content": buildUserMessage(p)},
@@ -102,12 +110,10 @@ func (c *Client) Generate(p Prompt) (string, error) {
 
 func buildUserMessage(p Prompt) string {
 	var sb strings.Builder
-	sb.WriteString("Prospect organization: " + p.OrganizationName)
-	sb.WriteString("\nClassification outcome: " + p.Outcome)
-	if len(p.Tags) > 0 {
-		sb.WriteString("\nReasoning tags: " + strings.Join(p.Tags, ", "))
-	}
-	sb.WriteString("\n\nKnown activity:\n" + p.ActivitySummary)
-	sb.WriteString("\n\nTemplate to personalize:\n" + p.EmailTemplate)
+	sb.WriteString("Product: " + p.Product)
+	sb.WriteString("\nReader's stage: " + p.Stage)
+	sb.WriteString("\nHelp topics: " + p.HelpTopics)
+	sb.WriteString("\nCommon next steps: " + p.NextSteps)
+	sb.WriteString("\n\nWrite the tip.")
 	return sb.String()
 }

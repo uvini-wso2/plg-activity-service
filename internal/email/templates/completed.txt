@@ -1,0 +1,9 @@
+Subject: Getting started with {{product_name}}
+
+I wanted to check in and see how things are going with {{product_name}}.
+
+{{stage_tip}}
+
+Once the basics are working, teams usually move on to {{next_steps}}. Our team can help with any of these, or with something specific to your use case.
+
+If you have a question or something doesn't look right, just reply to this email with the details. We'll be happy to take a look.
