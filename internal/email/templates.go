@@ -23,6 +23,11 @@ const (
 	TemplateSkippedDidSomething TemplateID = "skipped_did_something"
 	TemplateSkippedDidNothing   TemplateID = "skipped_did_nothing"
 	TemplateDidNothing          TemplateID = "did_nothing"
+
+	// Follow-up templates (2026-10-15), chosen by SelectFollowUp when the
+	// request includes the date the first email was sent.
+	TemplateFollowUpDidSomething TemplateID = "followup_did_something"
+	TemplateFollowUpDidNothing   TemplateID = "followup_did_nothing"
 )
 
 // Product identifies which product's fill-ins and rules apply.

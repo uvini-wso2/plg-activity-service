@@ -21,6 +21,9 @@ import (
 // UPDATED (2026-10-14): the email now comes from a fixed template chosen
 // by the prospect's quick-start progress and activity (see email.Select).
 // Claude only writes the stage tip, where the template has one.
+//
+// UPDATED (2026-10-15): optional first_email_date=YYYY-MM-DD. When given,
+// a follow-up template is chosen instead, based on activity since that date.
 func APIMGenerateEmail(client apimClient, classifier classificationClient, generator email.Generator) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		companyID, errMsg := validateParam("company_id", r.URL.Query().Get("company_id"))
@@ -35,6 +38,12 @@ func APIMGenerateEmail(client apimClient, classifier classificationClient, gener
 		}
 		if companyID == "" && userID == "" {
 			http.Error(w, `{"error":"at least one of company_id or user_id query parameters is required"}`, http.StatusBadRequest)
+			return
+		}
+
+		firstEmailDate, isFollowUp, errMsg := parseFirstEmailDate(r)
+		if errMsg != "" {
+			http.Error(w, errMsg, http.StatusBadRequest)
 			return
 		}
 
@@ -89,11 +98,18 @@ func APIMGenerateEmail(client apimClient, classifier classificationClient, gener
 		}
 
 		pa := summary.ProductActivity
-		signals := email.Signals{
-			Completed:   pa.QuickStartCompleted,
-			Skipped:     pa.QuickStartSkipped,
-			HasActivity: pa.HasMeaningfulActivity,
+		var templateID email.TemplateID
+		if isFollowUp {
+			sinceHits := apim.HitsSince(result.Result.Hits, firstEmailDate)
+			since := apim.Normalize(sinceHits, len(sinceHits)).ProductActivity
+			templateID = email.SelectFollowUp(since.HasMeaningfulActivity)
+		} else {
+			templateID = email.Select(email.ProductAPIM, email.Signals{
+				Completed:   pa.QuickStartCompleted,
+				Skipped:     pa.QuickStartSkipped,
+				HasActivity: pa.HasMeaningfulActivity,
+			})
 		}
-		writeGeneratedEmail(w, email.ProductAPIM, signals, email.APIMProgress(pa), validationResult.Outcome, validationResult.Tags, generator)
+		writeGeneratedEmail(w, email.ProductAPIM, templateID, email.APIMProgress(pa), validationResult.Outcome, validationResult.Tags, generator)
 	}
 }

@@ -1,7 +1,7 @@
 Subject: Getting started with {{product_name}}
 
-I hope you are settling in well with {{product_name}}.
+I hope you are getting started smoothly with {{product_name}}.
 
-If it would be helpful, our team can guide you through a setup tailored to your use case, including {{help_topics}}.
+If it would be helpful, I can guide you through a setup tailored to your use case, including {{help_topics}}.
 
-Please reply with a brief description of what you are looking to achieve, and we will point you to the most relevant next steps.
+Please reply with a brief description of what you are looking to achieve, and I will point you to the most relevant next steps.

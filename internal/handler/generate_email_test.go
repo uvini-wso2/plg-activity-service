@@ -241,3 +241,44 @@ func TestGenerateEmail_GeneratorErrorStillReturnsEmail(t *testing.T) {
 		t.Errorf("expected a body and a note, got %v", body)
 	}
 }
+
+// Follow-up for Asgardeo: onboarding progress after the first email date
+// means "did something".
+func TestGenerateEmail_FollowUp(t *testing.T) {
+	cases := []struct {
+		name         string
+		eventTime    string
+		wantTemplate string
+	}{
+		{"onboarding step after the first email", "2026-10-12T05:00:00.000", "followup_did_something"},
+		{"onboarding step before the first email", "2026-10-05T05:00:00.000", "followup_did_nothing"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			mock := &mockMoesifClient{
+				Response: moesif.SearchResponse{
+					Result: moesif.HitsResult{
+						Hits: []moesif.RawHit{
+							{Source: moesif.RawSource{ActionName: moesif.ActionNameOnboardingStepCompleted, Request: moesif.RawRequest{Time: c.eventTime}}},
+						},
+						Total: 1,
+					},
+				},
+			}
+			classifier := &mockClassificationClient{
+				Response: classification.Response{Domain: "acme.com", Category: classification.CategoryCorporate},
+			}
+			gen := &mockGenerator{Response: "A good next step for many teams is trying a sign-in with a test user."}
+			req := httptest.NewRequest(http.MethodGet, "/asgardeo/generate-email?company_id=company_456&email=jane@acme.com&first_email_date=2026-10-10", nil)
+			rec := httptest.NewRecorder()
+
+			GenerateEmail(mock, classifier, gen)(rec, req)
+
+			var body map[string]interface{}
+			json.Unmarshal(rec.Body.Bytes(), &body)
+			if body["template"] != c.wantTemplate {
+				t.Errorf("expected template = %s, got %v (status %d)", c.wantTemplate, body["template"], rec.Code)
+			}
+		})
+	}
+}

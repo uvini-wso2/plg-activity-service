@@ -43,3 +43,13 @@ func Select(product Product, s Signals) TemplateID {
 		return TemplateDidNothing
 	}
 }
+
+// SelectFollowUp picks the follow-up template (2026-10-15). It is used when
+// the caller gives the date the first email was sent: activitySince says
+// whether the prospect did anything real after that date.
+func SelectFollowUp(activitySince bool) TemplateID {
+	if activitySince {
+		return TemplateFollowUpDidSomething
+	}
+	return TemplateFollowUpDidNothing
+}

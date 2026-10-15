@@ -223,3 +223,59 @@ func TestAPIMGenerateEmail_GeneratorErrorStillReturnsEmail(t *testing.T) {
 		t.Errorf("expected a body and a note, got %v", body)
 	}
 }
+
+// Follow-ups (2026-10-15): first_email_date switches to the follow-up
+// templates, based only on activity after that date.
+func TestAPIMGenerateEmail_FollowUp(t *testing.T) {
+	cases := []struct {
+		name         string
+		hits         []apim.RawHit
+		wantTemplate string
+	}{
+		{"activity after the first email", []apim.RawHit{
+			apimHit(apim.ActionNameQuickStartSkipped, "QS", "00"),
+			{Source: apim.RawSource{ActionName: apim.ActionNameComponentDeployed, Request: apim.RawRequest{Time: "2026-10-12T05:00:00.000"}}},
+		}, "followup_did_something"},
+		{"activity only before the first email", []apim.RawHit{
+			{Source: apim.RawSource{ActionName: apim.ActionNameComponentDeployed, Request: apim.RawRequest{Time: "2026-10-05T05:00:00.000"}}},
+		}, "followup_did_nothing"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			mock := &mockAPIMClient{Response: apim.SearchResponse{Result: apim.HitsResult{Hits: c.hits, Total: len(c.hits)}}}
+			classifier := &mockClassificationClient{
+				Response: classification.Response{Domain: "acme.com", Category: classification.CategoryCorporate},
+			}
+			gen := &mockGenerator{Response: "A good next step for many teams is reviewing rate limits."}
+			req := httptest.NewRequest(http.MethodGet, "/apim/generate-email?company_id=company_456&email=jane@acme.com&first_email_date=2026-10-10", nil)
+			rec := httptest.NewRecorder()
+
+			APIMGenerateEmail(mock, classifier, gen)(rec, req)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("expected status 200, got %d, body=%s", rec.Code, rec.Body.String())
+			}
+			var body map[string]interface{}
+			json.Unmarshal(rec.Body.Bytes(), &body)
+			if body["template"] != c.wantTemplate {
+				t.Errorf("expected template = %s, got %v", c.wantTemplate, body["template"])
+			}
+		})
+	}
+}
+
+func TestAPIMGenerateEmail_FollowUpBadDate(t *testing.T) {
+	for _, date := range []string{"10-10-2026", "2026-13-01", "2999-01-01"} {
+		mock := &mockAPIMClient{}
+		classifier := &mockClassificationClient{}
+		gen := &mockGenerator{}
+		req := httptest.NewRequest(http.MethodGet, "/apim/generate-email?company_id=company_456&first_email_date="+date, nil)
+		rec := httptest.NewRecorder()
+
+		APIMGenerateEmail(mock, classifier, gen)(rec, req)
+
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("first_email_date=%s: expected status 400, got %d", date, rec.Code)
+		}
+	}
+}

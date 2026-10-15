@@ -2,6 +2,6 @@ Subject: Getting started with {{product_name}}
 
 I wanted to follow up on your recent sign-up for {{product_name}} and see how your setup is progressing.
 
-If you are currently configuring the platform or testing an integration, our team can assist with the technical aspects, including {{help_topics}}, or any requirements specific to your use case.
+If you are currently configuring the platform or testing an integration, I can assist with the technical aspects, including {{help_topics}}, or any requirements specific to your use case.
 
-If you have any questions or encounter anything unexpected, please reply to this email with the details and we will be happy to help.
+If you have any questions or encounter anything unexpected, please reply to this email with the details and I will be happy to help.

@@ -2,8 +2,8 @@ Subject: Getting started with {{product_name}}
 
 I hope your work with {{product_name}} is progressing well.
 
-It appears you have already {{progress_done}}. A natural next step would be {{progress_next}}. Our team can support you with this, as well as with the technical aspects of {{help_topics}}.
+It appears you have already {{progress_done}}. A natural next step would be {{progress_next}}. I can support you with this, as well as with the technical aspects of {{help_topics}}.
 
 {{stage_tip}}
 
-If it would be helpful to review your requirements and use case together, please let us know a convenient time tomorrow and we will arrange a short call.
+If it would be helpful to review your requirements and use case together, please let me know a convenient time tomorrow and I will arrange a short call.

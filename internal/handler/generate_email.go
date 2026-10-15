@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/uvini-wso2/plg-activity-service/internal/email"
 	"github.com/uvini-wso2/plg-activity-service/internal/moesif"
@@ -29,11 +30,38 @@ type generateEmailResponse struct {
 	Note     string             `json:"note,omitempty"`
 }
 
+// firstEmailDateLocation: first_email_date is a calendar date as the CS team in
+// Sri Lanka sees it, so the day starts at midnight Sri Lankan time.
+var firstEmailDateLocation = func() *time.Location {
+	loc, err := time.LoadLocation("Asia/Colombo")
+	if err != nil {
+		return time.UTC
+	}
+	return loc
+}()
+
+// parseFirstEmailDate reads the optional first_email_date query parameter
+// (YYYY-MM-DD), ADDED 2026-10-15. When present, the request is for a
+// FOLLOW-UP email and activity is checked from that date onwards. Returns
+// an error message for an invalid or future date.
+func parseFirstEmailDate(r *http.Request) (since time.Time, isFollowUp bool, errMsg string) {
+	raw := strings.TrimSpace(r.URL.Query().Get("first_email_date"))
+	if raw == "" {
+		return time.Time{}, false, ""
+	}
+	date, err := time.ParseInLocation("2006-01-02", raw, firstEmailDateLocation)
+	if err != nil {
+		return time.Time{}, false, `{"error":"invalid first_email_date, expected YYYY-MM-DD"}`
+	}
+	if date.After(time.Now()) {
+		return time.Time{}, false, `{"error":"first_email_date cannot be in the future"}`
+	}
+	return date.UTC(), true, ""
+}
+
 // writeGeneratedEmail renders the chosen template and writes the response.
 // Shared by the Asgardeo and APIM handlers.
-func writeGeneratedEmail(w http.ResponseWriter, product email.Product, signals email.Signals, progress email.Progress, outcome validation.Outcome, tags []string, generator email.Generator) {
-	templateID := email.Select(product, signals)
-
+func writeGeneratedEmail(w http.ResponseWriter, product email.Product, templateID email.TemplateID, progress email.Progress, outcome validation.Outcome, tags []string, generator email.Generator) {
 	rendered, note, err := email.Render(product, templateID, progress, generator)
 	if err != nil {
 		slog.Error("email rendering failed", "product", product, "template", templateID, "error", err)
@@ -66,6 +94,9 @@ func writeGeneratedEmail(w http.ResponseWriter, product email.Product, signals e
 // UPDATED (2026-10-14): the email now comes from a fixed template chosen
 // by the prospect's onboarding progress (see email.Select). Claude only
 // writes the stage tip, where the template has one.
+//
+// UPDATED (2026-10-15): optional first_email_date=YYYY-MM-DD. When given,
+// a follow-up template is chosen instead, based on activity since that date.
 func GenerateEmail(client eventsClient, classifier classificationClient, generator email.Generator) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		companyID, errMsg := validateParam("company_id", r.URL.Query().Get("company_id"))
@@ -80,6 +111,12 @@ func GenerateEmail(client eventsClient, classifier classificationClient, generat
 		}
 		if companyID == "" && userID == "" {
 			http.Error(w, `{"error":"at least one of company_id or user_id query parameters is required"}`, http.StatusBadRequest)
+			return
+		}
+
+		firstEmailDate, isFollowUp, errMsg := parseFirstEmailDate(r)
+		if errMsg != "" {
+			http.Error(w, errMsg, http.StatusBadRequest)
 			return
 		}
 
@@ -133,13 +170,21 @@ func GenerateEmail(client eventsClient, classifier classificationClient, generat
 			return
 		}
 
-		// Asgardeo has no events after onboarding, so HasActivity stays
-		// false: "skipped, did something" (the only template that mentions
-		// progress) is API Platform only, so no Progress is needed.
-		signals := email.Signals{
-			Completed: summary.ProductActivity.HasCompletedOnboarding,
-			Skipped:   summary.ProductActivity.OnboardingSkipped,
+		var templateID email.TemplateID
+		if isFollowUp {
+			// Asgardeo activity since the first email = onboarding progress
+			// (its data has no events after onboarding).
+			since := moesif.Normalize(moesif.HitsSince(result.Result.Hits, firstEmailDate)).ProductActivity
+			templateID = email.SelectFollowUp(since.ApplicationCreated || since.HasCompletedOnboarding)
+		} else {
+			// Asgardeo has no events after onboarding, so HasActivity stays
+			// false: "skipped, did something" (the only template that
+			// mentions progress) is API Platform only.
+			templateID = email.Select(email.ProductAsgardeo, email.Signals{
+				Completed: summary.ProductActivity.HasCompletedOnboarding,
+				Skipped:   summary.ProductActivity.OnboardingSkipped,
+			})
 		}
-		writeGeneratedEmail(w, email.ProductAsgardeo, signals, email.Progress{}, validationResult.Outcome, validationResult.Tags, generator)
+		writeGeneratedEmail(w, email.ProductAsgardeo, templateID, email.Progress{}, validationResult.Outcome, validationResult.Tags, generator)
 	}
 }

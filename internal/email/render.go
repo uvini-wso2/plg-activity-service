@@ -9,8 +9,9 @@ import (
 // stageDescriptions tell Claude what kind of tip fits each template,
 // without any details of the prospect's actual activity.
 var stageDescriptions = map[TemplateID]string{
-	TemplateCompleted:           "finished the guided setup and is moving on to their own use case",
-	TemplateSkippedDidSomething: "is setting things up on their own, outside the guided setup",
+	TemplateCompleted:            "finished the guided setup and is moving on to their own use case",
+	TemplateSkippedDidSomething:  "is setting things up on their own, outside the guided setup",
+	TemplateFollowUpDidSomething: "has kept working since an earlier email and their setup is growing",
 }
 
 // bannedTipPhrases: a tip containing any of these could reveal that we
@@ -117,6 +118,7 @@ func insertTip(body, tip string) string {
 	}
 	body = strings.Replace(body, stagePlaceholder+"\n\n", "", 1)
 	body = strings.Replace(body, "\n\n"+stagePlaceholder, "", 1)
+	body = strings.Replace(body, " "+stagePlaceholder, "", 1) // tip inline after a sentence
 	body = strings.Replace(body, stagePlaceholder, "", 1)
 	return strings.TrimSpace(body)
 }

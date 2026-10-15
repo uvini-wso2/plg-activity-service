@@ -49,7 +49,7 @@ func TestSelect(t *testing.T) {
 // Every template file loads, has a subject, and renders with no leftover
 // placeholders for both products.
 func TestAllTemplatesRender(t *testing.T) {
-	ids := []TemplateID{TemplateCompleted, TemplateSkippedDidSomething, TemplateSkippedDidNothing, TemplateDidNothing}
+	ids := []TemplateID{TemplateCompleted, TemplateSkippedDidSomething, TemplateSkippedDidNothing, TemplateDidNothing, TemplateFollowUpDidSomething, TemplateFollowUpDidNothing}
 	for _, product := range []Product{ProductAPIM, ProductAsgardeo} {
 		for _, id := range ids {
 			out, _, err := Render(product, id, testProgress, &fakeGen{tip: "A good next step for many teams is reviewing security policies."})
@@ -73,8 +73,8 @@ func TestRender_DidNothing_Asgardeo(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "I wanted to follow up on your recent sign-up for Asgardeo and see how your setup is progressing.\n\n" +
-		"If you are currently configuring the platform or testing an integration, our team can assist with the technical aspects, including authentication flows, application configuration, identity providers, APIs, or any requirements specific to your use case.\n\n" +
-		"If you have any questions or encounter anything unexpected, please reply to this email with the details and we will be happy to help."
+		"If you are currently configuring the platform or testing an integration, I can assist with the technical aspects, including authentication flows, application configuration, identity providers, APIs, or any requirements specific to your use case.\n\n" +
+		"If you have any questions or encounter anything unexpected, please reply to this email with the details and I will be happy to help."
 	if out.Body != want {
 		t.Errorf("body mismatch:\n got: %q\nwant: %q", out.Body, want)
 	}
@@ -159,5 +159,50 @@ func TestRender_SkippedDidSomething_UsesProgress(t *testing.T) {
 func TestRender_MissingProgressFails(t *testing.T) {
 	if _, _, err := Render(ProductAPIM, TemplateSkippedDidSomething, Progress{}, &fakeGen{}); err == nil {
 		t.Error("expected an error when a progress template gets no progress details")
+	}
+}
+
+// The follow-up tip sits at the end of a sentence; without a tip there must
+// be no stray space or placeholder left behind.
+func TestRender_FollowUpWithoutTip(t *testing.T) {
+	out, _, err := Render(ProductAsgardeo, TemplateFollowUpDidSomething, Progress{}, &fakeGen{err: ErrNoAPIKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.Body, "{{") || strings.Contains(out.Body, " \n") {
+		t.Errorf("tip not removed cleanly:\n%q", out.Body)
+	}
+}
+
+// Select (first emails) never returns a follow-up template.
+func TestSelect_NeverPicksFollowUps(t *testing.T) {
+	for _, s := range []Signals{{}, {Completed: true}, {Skipped: true}, {Skipped: true, HasActivity: true}, {HasActivity: true}} {
+		id := Select(ProductAPIM, s)
+		if id == TemplateFollowUpDidSomething || id == TemplateFollowUpDidNothing {
+			t.Errorf("Select picked a follow-up template for %+v", s)
+		}
+	}
+}
+
+func TestSelectFollowUp(t *testing.T) {
+	if SelectFollowUp(true) != TemplateFollowUpDidSomething || SelectFollowUp(false) != TemplateFollowUpDidNothing {
+		t.Error("SelectFollowUp picked the wrong template")
+	}
+}
+
+// Every email is written as one person: no "our team", "we" or "us".
+func TestTemplates_FirstPersonOnly(t *testing.T) {
+	ids := []TemplateID{TemplateCompleted, TemplateSkippedDidSomething, TemplateSkippedDidNothing, TemplateDidNothing, TemplateFollowUpDidSomething, TemplateFollowUpDidNothing}
+	for _, id := range ids {
+		raw, err := loadTemplate(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lower := " " + strings.ToLower(raw.Body) + " "
+		for _, word := range []string{"our team", " we ", " we'll", " us ", " us."} {
+			if strings.Contains(lower, word) {
+				t.Errorf("%s uses %q; templates should use \"I\"", id, strings.TrimSpace(word))
+			}
+		}
 	}
 }
