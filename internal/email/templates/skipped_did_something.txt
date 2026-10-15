@@ -1,9 +1,9 @@
 Subject: Getting started with {{product_name}}
 
-I wanted to reach out and see how your {{product_name}} setup is going.
+I hope your work with {{product_name}} is progressing well.
 
-If you're setting things up for your own APIs, teams at this point often look at {{next_steps}}. Our team can help with any of these, or with the technical side of {{help_topics}}.
+It appears you have already {{progress_done}}. A natural next step would be {{progress_next}}. Our team can support you with this, as well as with the technical aspects of {{help_topics}}.
 
 {{stage_tip}}
 
-If you have a question or have run into something that doesn't look right, just reply to this email with the details. We'll be happy to take a look.
+If it would be helpful to review your requirements and use case together, please let us know a convenient time tomorrow and we will arrange a short call.

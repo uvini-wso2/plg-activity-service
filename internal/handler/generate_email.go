@@ -31,10 +31,10 @@ type generateEmailResponse struct {
 
 // writeGeneratedEmail renders the chosen template and writes the response.
 // Shared by the Asgardeo and APIM handlers.
-func writeGeneratedEmail(w http.ResponseWriter, product email.Product, signals email.Signals, outcome validation.Outcome, tags []string, generator email.Generator) {
+func writeGeneratedEmail(w http.ResponseWriter, product email.Product, signals email.Signals, progress email.Progress, outcome validation.Outcome, tags []string, generator email.Generator) {
 	templateID := email.Select(product, signals)
 
-	rendered, note, err := email.Render(product, templateID, generator)
+	rendered, note, err := email.Render(product, templateID, progress, generator)
 	if err != nil {
 		slog.Error("email rendering failed", "product", product, "template", templateID, "error", err)
 		http.Error(w, `{"error":"failed to generate email"}`, http.StatusInternalServerError)
@@ -134,11 +134,12 @@ func GenerateEmail(client eventsClient, classifier classificationClient, generat
 		}
 
 		// Asgardeo has no events after onboarding, so HasActivity stays
-		// false: "skipped, did something" is API Platform only.
+		// false: "skipped, did something" (the only template that mentions
+		// progress) is API Platform only, so no Progress is needed.
 		signals := email.Signals{
 			Completed: summary.ProductActivity.HasCompletedOnboarding,
 			Skipped:   summary.ProductActivity.OnboardingSkipped,
 		}
-		writeGeneratedEmail(w, email.ProductAsgardeo, signals, validationResult.Outcome, validationResult.Tags, generator)
+		writeGeneratedEmail(w, email.ProductAsgardeo, signals, email.Progress{}, validationResult.Outcome, validationResult.Tags, generator)
 	}
 }

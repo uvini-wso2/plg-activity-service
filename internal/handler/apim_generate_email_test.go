@@ -135,6 +135,9 @@ func TestAPIMGenerateEmail_TemplateSelection(t *testing.T) {
 			if strings.Contains(text, "{{") {
 				t.Errorf("leftover placeholder in body: %q", text)
 			}
+			if c.wantTemplate == "skipped_did_something" && !strings.Contains(text, "It appears you have already") {
+				t.Errorf("expected the progress line in template 2: %q", text)
+			}
 			calledClaude := gen.LastCall.Template != ""
 			if calledClaude != c.wantClaude {
 				t.Errorf("generator called = %v, want %v", calledClaude, c.wantClaude)

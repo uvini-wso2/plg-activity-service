@@ -1,7 +1,7 @@
 Subject: Getting started with {{product_name}}
 
-I wanted to check in and see how you're getting on with {{product_name}}.
+I hope you are settling in well with {{product_name}}.
 
-If you'd like a hand getting started, our team can walk you through a setup that fits your use case, whether that's {{help_topics}}.
+If it would be helpful, our team can guide you through a setup tailored to your use case, including {{help_topics}}.
 
-If you're not sure where to begin, just reply to this email with a line about what you're trying to set up. We'll be happy to point you in the right direction.
+Please reply with a brief description of what you are looking to achieve, and we will point you to the most relevant next steps.

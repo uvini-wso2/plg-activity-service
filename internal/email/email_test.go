@@ -6,6 +6,8 @@ import (
 	"testing"
 )
 
+var testProgress = Progress{Done: "created and deployed an API", Next: "testing it with a test key"}
+
 type fakeGen struct {
 	tip      string
 	err      error
@@ -50,7 +52,7 @@ func TestAllTemplatesRender(t *testing.T) {
 	ids := []TemplateID{TemplateCompleted, TemplateSkippedDidSomething, TemplateSkippedDidNothing, TemplateDidNothing}
 	for _, product := range []Product{ProductAPIM, ProductAsgardeo} {
 		for _, id := range ids {
-			out, _, err := Render(product, id, &fakeGen{tip: "A good next step for many teams is reviewing security policies."})
+			out, _, err := Render(product, id, testProgress, &fakeGen{tip: "A good next step for many teams is reviewing security policies."})
 			if err != nil {
 				t.Fatalf("%s/%s: %v", product, id, err)
 			}
@@ -64,15 +66,15 @@ func TestAllTemplatesRender(t *testing.T) {
 	}
 }
 
-func TestRender_DidNothing_AsgardeoMatchesMentorSample(t *testing.T) {
+func TestRender_DidNothing_Asgardeo(t *testing.T) {
 	gen := &fakeGen{}
-	out, note, err := Render(ProductAsgardeo, TemplateDidNothing, gen)
+	out, note, err := Render(ProductAsgardeo, TemplateDidNothing, Progress{}, gen)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "I wanted to reach out and see how your Asgardeo setup is going.\n\n" +
-		"If you're currently working through the configuration or testing an integration, our team can help with the technical side of things, whether that's authentication flows, application configuration, identity providers, APIs, or something specific to your use case.\n\n" +
-		"If you have a question or have run into something that doesn't look right, just reply to this email with the details. We'll be happy to take a look."
+	want := "I wanted to follow up on your recent sign-up for Asgardeo and see how your setup is progressing.\n\n" +
+		"If you are currently configuring the platform or testing an integration, our team can assist with the technical aspects, including authentication flows, application configuration, identity providers, APIs, or any requirements specific to your use case.\n\n" +
+		"If you have any questions or encounter anything unexpected, please reply to this email with the details and we will be happy to help."
 	if out.Body != want {
 		t.Errorf("body mismatch:\n got: %q\nwant: %q", out.Body, want)
 	}
@@ -86,7 +88,7 @@ func TestRender_DidNothing_AsgardeoMatchesMentorSample(t *testing.T) {
 
 func TestRender_TipInserted(t *testing.T) {
 	gen := &fakeGen{tip: "  \"A good next step for many teams is adding security policies.\"\n"}
-	out, note, err := Render(ProductAPIM, TemplateCompleted, gen)
+	out, note, err := Render(ProductAPIM, TemplateCompleted, Progress{}, gen)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +104,7 @@ func TestRender_TipInserted(t *testing.T) {
 }
 
 func TestRender_NoKeyStillReturnsEmail(t *testing.T) {
-	out, note, err := Render(ProductAPIM, TemplateCompleted, &fakeGen{err: ErrNoAPIKey})
+	out, note, err := Render(ProductAPIM, TemplateCompleted, Progress{}, &fakeGen{err: ErrNoAPIKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +117,7 @@ func TestRender_NoKeyStillReturnsEmail(t *testing.T) {
 }
 
 func TestRender_TipThatRevealsActivityIsDropped(t *testing.T) {
-	out, note, err := Render(ProductAPIM, TemplateSkippedDidSomething, &fakeGen{tip: "I noticed you deployed your API, so try rate limits."})
+	out, note, err := Render(ProductAPIM, TemplateSkippedDidSomething, testProgress, &fakeGen{tip: "I noticed you deployed your API, so try rate limits."})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +130,7 @@ func TestRender_TipThatRevealsActivityIsDropped(t *testing.T) {
 }
 
 func TestRender_GeneratorErrorStillReturnsEmail(t *testing.T) {
-	out, note, err := Render(ProductAsgardeo, TemplateCompleted, &fakeGen{err: errors.New("boom")})
+	out, note, err := Render(ProductAsgardeo, TemplateCompleted, Progress{}, &fakeGen{err: errors.New("boom")})
 	if err != nil || out.Body == "" || note == "" {
 		t.Errorf("expected email with note, got err=%v note=%q", err, note)
 	}
@@ -138,5 +140,24 @@ func TestClient_NoAPIKey(t *testing.T) {
 	_, err := NewClient(Config{}).Generate(Prompt{})
 	if !errors.Is(err, ErrNoAPIKey) {
 		t.Errorf("expected ErrNoAPIKey, got %v", err)
+	}
+}
+
+func TestRender_SkippedDidSomething_UsesProgress(t *testing.T) {
+	out, _, err := Render(ProductAPIM, TemplateSkippedDidSomething, testProgress, &fakeGen{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.Body, "It appears you have already created and deployed an API. A natural next step would be testing it with a test key.") {
+		t.Errorf("progress not filled in:\n%s", out.Body)
+	}
+	if !strings.Contains(out.Body, "convenient time tomorrow") {
+		t.Errorf("expected the call request in the closing line:\n%s", out.Body)
+	}
+}
+
+func TestRender_MissingProgressFails(t *testing.T) {
+	if _, _, err := Render(ProductAPIM, TemplateSkippedDidSomething, Progress{}, &fakeGen{}); err == nil {
+		t.Error("expected an error when a progress template gets no progress details")
 	}
 }

@@ -94,6 +94,6 @@ func APIMGenerateEmail(client apimClient, classifier classificationClient, gener
 			Skipped:     pa.QuickStartSkipped,
 			HasActivity: pa.HasMeaningfulActivity,
 		}
-		writeGeneratedEmail(w, email.ProductAPIM, signals, validationResult.Outcome, validationResult.Tags, generator)
+		writeGeneratedEmail(w, email.ProductAPIM, signals, email.APIMProgress(pa), validationResult.Outcome, validationResult.Tags, generator)
 	}
 }

@@ -22,11 +22,12 @@ var bannedTipPhrases = []string{
 	"your api", "your proxy", "your component",
 }
 
-// Render builds the email for a template. Templates with {{stage_tip}} ask
-// the generator for one tip; if the tip cannot be generated (e.g. no API
-// key) or breaks the tone rule, it is left out and a note explains why, so
-// the fixed email is still returned.
-func Render(product Product, id TemplateID, gen Generator) (Email, string, error) {
+// Render builds the email for a template. {{progress_done}} and
+// {{progress_next}} come from the prospect's confirmed events (see
+// Progress). Templates with {{stage_tip}} ask the generator for one tip; if
+// the tip cannot be generated (e.g. no API key) or breaks the tone rule, it
+// is left out and a note explains why, so the fixed email is still returned.
+func Render(product Product, id TemplateID, progress Progress, gen Generator) (Email, string, error) {
 	fill, ok := productFillIns[product]
 	if !ok {
 		return Email{}, "", fmt.Errorf("unknown product %q", product)
@@ -36,8 +37,16 @@ func Render(product Product, id TemplateID, gen Generator) (Email, string, error
 		return Email{}, "", err
 	}
 
+	if strings.Contains(raw.Body, "{{progress_") && (progress.Done == "" || progress.Next == "") {
+		return Email{}, "", fmt.Errorf("template %q needs progress details, but none were given", id)
+	}
+
 	subject := fillFixed(raw.Subject, fill)
 	body := fillFixed(raw.Body, fill)
+	body = strings.NewReplacer(
+		"{{progress_done}}", progress.Done,
+		"{{progress_next}}", progress.Next,
+	).Replace(body)
 
 	var note string
 	if strings.Contains(body, stagePlaceholder) {
