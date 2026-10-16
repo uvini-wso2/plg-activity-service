@@ -1,12 +1,11 @@
-schemaVersion: 1.1
-
+schemaVersion: "1.2"
 endpoints:
-  - name: plg-activity
-    displayName: PLG Activity Service
-    service:
-      basePath: /
-      port: 8081
-    type: REST
-    networkVisibilities:
-      - Public
-    schemaFilePath: openapi.yaml
+    - name: plg-activity
+      displayName: PLG Activity Service
+      service:
+        basePath: /
+        port: 8081
+      type: REST
+      networkVisibilities:
+        - Public
+      schemaFilePath: openapi.yaml
