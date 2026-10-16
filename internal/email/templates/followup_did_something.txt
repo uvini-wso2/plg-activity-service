@@ -1,4 +1,4 @@
-Subject: Getting started with {{product_name}}
+Subject: Following up on your {{product_name}} setup
 
 I am following up on my previous email in case it is helpful.
 

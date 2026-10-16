@@ -78,7 +78,7 @@ func TestRender_DidNothing_Asgardeo(t *testing.T) {
 	if out.Body != want {
 		t.Errorf("body mismatch:\n got: %q\nwant: %q", out.Body, want)
 	}
-	if out.Subject != "Getting started with Asgardeo" {
+	if out.Subject != "How's your Asgardeo setup going?" {
 		t.Errorf("subject = %q", out.Subject)
 	}
 	if gen.calls != 0 || note != "" {
@@ -204,5 +204,42 @@ func TestTemplates_FirstPersonOnly(t *testing.T) {
 				t.Errorf("%s uses %q; templates should use \"I\"", id, strings.TrimSpace(word))
 			}
 		}
+	}
+}
+
+// Each template has its own non-marketing subject (2026-10-16).
+func TestSubjects(t *testing.T) {
+	want := map[TemplateID]string{
+		TemplateCompleted:            "Next steps with your WSO2 API Platform setup",
+		TemplateSkippedDidSomething:  "Technical support for your WSO2 API Platform trial",
+		TemplateSkippedDidNothing:    "Help with your WSO2 API Platform setup",
+		TemplateDidNothing:           "How's your WSO2 API Platform setup going?",
+		TemplateFollowUpDidSomething: "Following up on your WSO2 API Platform setup",
+		TemplateFollowUpDidNothing:   "Following up on your WSO2 API Platform setup",
+	}
+	for id, subject := range want {
+		out, _, err := Render(ProductAPIM, id, testProgress, &fakeGen{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out.Subject != subject {
+			t.Errorf("%s: subject = %q, want %q", id, out.Subject, subject)
+		}
+	}
+}
+
+// Template 3 suits both users who only pressed Skip and users who stopped
+// halfway, and tells each product's users how to go through the setup.
+func TestRender_SkippedDidNothing_ResumeHint(t *testing.T) {
+	asg, _, _ := Render(ProductAsgardeo, TemplateSkippedDidNothing, Progress{}, &fakeGen{})
+	if !strings.Contains(asg.Body, "reopen the onboarding guide") {
+		t.Errorf("Asgardeo hint missing:\n%s", asg.Body)
+	}
+	apimOut, _, _ := Render(ProductAPIM, TemplateSkippedDidNothing, Progress{}, &fakeGen{})
+	if !strings.Contains(apimOut.Body, "follow the same steps from the console") {
+		t.Errorf("API Platform hint missing:\n%s", apimOut.Body)
+	}
+	if strings.Contains(asg.Body+apimOut.Body, "left off") {
+		t.Error("template 3 must not assume the user started the guided setup")
 	}
 }

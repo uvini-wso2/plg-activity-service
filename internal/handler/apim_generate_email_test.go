@@ -128,7 +128,7 @@ func TestAPIMGenerateEmail_TemplateSelection(t *testing.T) {
 			if body["template"] != c.wantTemplate {
 				t.Errorf("expected template = %s, got %v", c.wantTemplate, body["template"])
 			}
-			if body["subject"] != "Getting started with WSO2 API Platform" {
+			if subject, _ := body["subject"].(string); !strings.Contains(subject, "WSO2 API Platform") {
 				t.Errorf("unexpected subject %v", body["subject"])
 			}
 			text, _ := body["body"].(string)

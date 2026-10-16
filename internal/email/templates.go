@@ -44,6 +44,11 @@ type FillIns struct {
 	QuickStartName string
 	HelpTopics     string
 	NextSteps      string
+	// ResumeHint tells someone who skipped or left the guided setup how to
+	// go through it (2026-10-16). Asgardeo's wizard can be reopened from
+	// the Home page; API Platform's quick start cannot be reopened, so its
+	// hint points to the same steps in the console.
+	ResumeHint string
 }
 
 // productFillIns: from the reviewed template doc (2026-10-13). Asgardeo's
@@ -55,12 +60,14 @@ var productFillIns = map[Product]FillIns{
 		QuickStartName: "onboarding guide",
 		HelpTopics:     "authentication flows, application configuration, identity providers, APIs",
 		NextSteps:      "creating a test user, trying a sign-in with the test application, and connecting Asgardeo to your own app",
+		ResumeHint:     "You can reopen the onboarding guide at any time from the Home page.",
 	},
 	ProductAPIM: {
 		ProductName:    "WSO2 API Platform",
 		QuickStartName: "quick start",
 		HelpTopics:     "creating and deploying API proxies, gateway setup, security policies, testing and publishing to the Developer Portal",
 		NextSteps:      "configuring policies, deploying to a gateway and testing, and publishing to the Developer Portal",
+		ResumeHint:     "You can also follow the same steps from the console: create an API proxy, deploy it, and test it.",
 	},
 }
 
@@ -98,5 +105,6 @@ func fillFixed(text string, f FillIns) string {
 		"{{quick_start_name}}", f.QuickStartName,
 		"{{help_topics}}", f.HelpTopics,
 		"{{next_steps}}", f.NextSteps,
+		"{{resume_hint}}", f.ResumeHint,
 	).Replace(text)
 }

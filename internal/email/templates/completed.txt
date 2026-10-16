@@ -1,4 +1,4 @@
-Subject: Getting started with {{product_name}}
+Subject: Next steps with your {{product_name}} setup
 
 I hope your experience with {{product_name}} has been going well so far.
 
