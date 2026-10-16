@@ -1,7 +1,7 @@
 openapi: 3.0.1
 info:
   title: PLG Activity Service
-  description: "Decides whether a prospect is worth CS outreach, using Moesif product activity and email classification. One validate endpoint per product."
+  description: "Decides whether a prospect is worth CS outreach, using Moesif product activity and email classification, and drafts the outreach email. One validate and one generate-email endpoint per product."
   version: 1.0.0
 paths:
   /asgardeo/validate:
@@ -60,6 +60,76 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /asgardeo/generate-email:
+    get:
+      operationId: asgardeoGenerateEmail
+      summary: Draft an outreach email for an Asgardeo prospect
+      description: "Classifies the prospect like validate, then picks an email template from their onboarding progress and returns a draft (subject and body). Nothing is sent. Without first_email_date the draft is a first email; with it, a follow-up based on activity since that date. No draft is generated for Excluded prospects."
+      parameters:
+        - $ref: "#/components/parameters/CompanyId"
+        - $ref: "#/components/parameters/UserId"
+        - $ref: "#/components/parameters/Email"
+        - $ref: "#/components/parameters/FirstEmailDate"
+      responses:
+        "200":
+          description: "Draft email, or a note explaining why none was generated"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GeneratedEmail"
+        "400":
+          description: "Invalid parameter or date, no company_id or user_id, or no email could be found"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          description: "The email template could not be rendered"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "Moesif or the classification API failed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /apim/generate-email:
+    get:
+      operationId: apimGenerateEmail
+      summary: Draft an outreach email for an APIM prospect
+      description: "Same as the Asgardeo endpoint, using APIM quick-start progress and activity."
+      parameters:
+        - $ref: "#/components/parameters/CompanyId"
+        - $ref: "#/components/parameters/UserId"
+        - $ref: "#/components/parameters/Email"
+        - $ref: "#/components/parameters/FirstEmailDate"
+      responses:
+        "200":
+          description: "Draft email, or a note explaining why none was generated"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GeneratedEmail"
+        "400":
+          description: "Invalid parameter or date, no company_id or user_id, or no email could be found"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          description: "The email template could not be rendered"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "Moesif or the classification API failed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /health:
     get:
       operationId: health
@@ -98,6 +168,15 @@ components:
       description: "Optional. If omitted, the service finds an email from the activity data."
       schema:
         type: string
+    FirstEmailDate:
+      name: first_email_date
+      in: query
+      required: false
+      description: "Optional. The date the first email was sent (YYYY-MM-DD, Sri Lankan date). When given, a follow-up draft is returned, based on activity from that date onwards. Must not be in the future."
+      schema:
+        type: string
+        format: date
+        example: "2026-10-20"
   schemas:
     ValidationResult:
       type: object
@@ -139,6 +218,42 @@ components:
           additionalProperties: true
         eventsFound:
           type: integer
+    GeneratedEmail:
+      type: object
+      required:
+        - outcome
+        - tags
+      properties:
+        outcome:
+          type: string
+          enum:
+            - PLG CS Eligible
+            - PLG CS Monitored
+            - PLG CS Excluded
+        tags:
+          type: array
+          items:
+            type: string
+        template:
+          type: string
+          description: "Which template was chosen. Absent for Excluded prospects."
+          enum:
+            - completed
+            - skipped_did_something
+            - skipped_did_nothing
+            - did_nothing
+            - followup_did_something
+            - followup_did_nothing
+        subject:
+          type: string
+          example: "How's your WSO2 API Platform setup going?"
+        body:
+          type: string
+          description: "The draft email body. Absent for Excluded prospects."
+        note:
+          type: string
+          description: "Explains anything left out, e.g. the stage tip when no Anthropic key is configured, or why no draft was generated."
+          example: "stage tip not generated: anthropic API key is not configured (ANTHROPIC_API_KEY)"
     Error:
       type: object
       properties:

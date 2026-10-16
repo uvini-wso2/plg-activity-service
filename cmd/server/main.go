@@ -45,9 +45,15 @@ func main() {
 	})
 	mux.HandleFunc("GET /apim/validate", handler.APIMValidate(apimClient, classifier))
 
+	// The model can be set in Choreo (ANTHROPIC_MODEL) without a code
+	// change; the default is used when it is not set.
+	anthropicModel := os.Getenv("ANTHROPIC_MODEL")
+	if anthropicModel == "" {
+		anthropicModel = "claude-sonnet-4-5"
+	}
 	emailGenerator := emailpkg.NewClient(emailpkg.Config{
 		APIKey: os.Getenv("ANTHROPIC_API_KEY"),
-		Model:  "claude-sonnet-4-5",
+		Model:  anthropicModel,
 	})
 	mux.HandleFunc("GET /asgardeo/generate-email", handler.GenerateEmail(client, classifier, emailGenerator))
 	mux.HandleFunc("GET /apim/generate-email", handler.APIMGenerateEmail(apimClient, classifier, emailGenerator))
