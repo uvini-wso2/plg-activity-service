@@ -108,7 +108,7 @@ func TestGenerateEmail_LeftHalfwayUsesSkippedTemplate(t *testing.T) {
 	if body["template"] != "skipped_did_nothing" {
 		t.Errorf("expected template = skipped_did_nothing, got %v", body["template"])
 	}
-	if body["subject"] != "Help with your Asgardeo setup" {
+	if body["subject"] != "Technical help getting started with Asgardeo" {
 		t.Errorf("unexpected subject %v", body["subject"])
 	}
 	if text, _ := body["body"].(string); !strings.Contains(text, "Asgardeo") || strings.Contains(text, "{{") {

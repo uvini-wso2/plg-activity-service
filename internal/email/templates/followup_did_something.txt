@@ -1,7 +1,7 @@
-Subject: Following up on your {{product_name}} setup
+Subject: Following up: technical help with your {{product_name}} setup
 
 I am following up on my previous email in case it is helpful.
 
-As your setup progresses, teams typically move on to {{next_steps}}. {{stage_tip}}
+{{stage_tip}}
 
 If any questions come up along the way, please reply to this email and I will be glad to assist.

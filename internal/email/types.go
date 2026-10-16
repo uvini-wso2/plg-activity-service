@@ -15,16 +15,19 @@ var ErrNoAPIKey = errors.New("anthropic API key is not configured (ANTHROPIC_API
 
 // Prompt holds everything Claude is given to write the stage tip.
 //
-// CHANGED (2026-10-14): Claude no longer rewrites the whole email or sees
-// the prospect's activity. The template text is fixed; Claude only writes
-// one general tip for the prospect's stage, so the email never reveals
-// that we can see what the user did (team tone rule).
+// CHANGED (2026-10-14): Claude no longer rewrites the whole email. The
+// template text is fixed; Claude only writes the stage tip.
+// CHANGED (2026-10-16), mentor feedback: the stage tip states the last step
+// the prospect completed, the next step and how we can help. Claude gets
+// those steps as fixed facts from the events (never the raw activity,
+// emails or names), so it can only word them, not invent them.
 type Prompt struct {
 	Template   TemplateID
 	Product    string // display name, e.g. "WSO2 API Platform"
 	Stage      string // plain-language stage, from the chosen template
+	LastStep   string // e.g. "created and deployed an API"
+	NextStep   string // e.g. "testing it with a test key"
 	HelpTopics string
-	NextSteps  string
 }
 
 // Email is a rendered outreach email.

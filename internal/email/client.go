@@ -34,18 +34,21 @@ func NewClient(cfg Config) *Client {
 	}
 }
 
-// systemPrompt: REWRITTEN (2026-10-14). Claude only writes ONE general tip
-// for the prospect's stage; the rest of the email is fixed, reviewed text.
-// It is never given the prospect's activity, so it cannot reveal it.
-const systemPrompt = `You write one short tip that goes into a Customer Success outreach email to someone who recently signed up for a product.
+// systemPrompt: REWRITTEN (2026-10-16), mentor feedback. Claude writes the
+// stage tip: the last step the reader completed, the next step, and an offer
+// of help. The steps are given as fixed facts from the events; Claude only
+// words them. The rest of the email is fixed, reviewed text.
+const systemPrompt = `You write the "stage tip" paragraph of a short technical-help email from a WSO2 Customer Success engineer to someone who recently signed up for a product. The engineer writes in first person ("I").
+
+Write exactly two sentences, plain text, under 60 words in total:
+1. Mention the last step the reader completed, using the "Last step completed" given below.
+2. Suggest the "Next step" given below and offer to help with it.
 
 Rules:
-- Write exactly one sentence, under 30 words, plain text. No greeting, no sign-off, no quotation marks.
-- Make it a general, practical suggestion that suits the stage described, about the product named.
-- Only suggest things from the help topics or next steps provided. Do not invent features.
-- Never mention or hint at anything the reader did, viewed, skipped or set up. Do not write "I saw", "I noticed", "I can see", "you already", "your API" or similar, and do not mention specific steps, names or times.
-- Keep the tone friendly, helpful and low-pressure, not salesy.
-- Output only the sentence.`
+- Use only the steps and topics provided. Do not add other actions, features, names, dates or numbers.
+- Do not say how you know what they did. Never write "I saw", "I noticed", "I can see", "tracked" or similar; prefer wording like "It appears you have already...".
+- Friendly, professional and low-pressure, not salesy. No greeting, no sign-off, no quotation marks.
+- Output only the two sentences.`
 
 func (c *Client) Generate(p Prompt) (string, error) {
 	if strings.TrimSpace(c.cfg.APIKey) == "" {
@@ -112,8 +115,9 @@ func buildUserMessage(p Prompt) string {
 	var sb strings.Builder
 	sb.WriteString("Product: " + p.Product)
 	sb.WriteString("\nReader's stage: " + p.Stage)
-	sb.WriteString("\nHelp topics: " + p.HelpTopics)
-	sb.WriteString("\nCommon next steps: " + p.NextSteps)
-	sb.WriteString("\n\nWrite the tip.")
+	sb.WriteString("\nLast step completed: " + p.LastStep)
+	sb.WriteString("\nNext step: " + p.NextStep)
+	sb.WriteString("\nTopics I can help with: " + p.HelpTopics)
+	sb.WriteString("\n\nWrite the stage tip.")
 	return sb.String()
 }

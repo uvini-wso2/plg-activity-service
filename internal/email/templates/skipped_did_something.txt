@@ -2,8 +2,8 @@ Subject: Technical support for your WSO2 API Platform trial
 
 I hope your work with {{product_name}} is progressing well.
 
-It appears you have already {{progress_done}}. A natural next step would be {{progress_next}}. I would be happy to help you continue from here, as well as with the technical aspects of {{help_topics}}.
-
 {{stage_tip}}
+
+I can also help with the technical aspects of {{help_topics}}.
 
 If it would be helpful to review your requirements and use case together, please let me know a convenient time tomorrow and I will arrange a short call.

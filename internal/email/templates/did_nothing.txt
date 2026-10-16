@@ -1,4 +1,4 @@
-Subject: How's your {{product_name}} setup going?
+Subject: Technical support for your {{product_name}} setup
 
 I wanted to follow up on your recent sign-up for {{product_name}} and see how your setup is progressing.
 

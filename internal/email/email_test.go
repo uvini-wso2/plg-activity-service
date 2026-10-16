@@ -78,7 +78,7 @@ func TestRender_DidNothing_Asgardeo(t *testing.T) {
 	if out.Body != want {
 		t.Errorf("body mismatch:\n got: %q\nwant: %q", out.Body, want)
 	}
-	if out.Subject != "How's your Asgardeo setup going?" {
+	if out.Subject != "Technical support for your Asgardeo setup" {
 		t.Errorf("subject = %q", out.Subject)
 	}
 	if gen.calls != 0 || note != "" {
@@ -88,7 +88,7 @@ func TestRender_DidNothing_Asgardeo(t *testing.T) {
 
 func TestRender_TipInserted(t *testing.T) {
 	gen := &fakeGen{tip: "  \"A good next step for many teams is adding security policies.\"\n"}
-	out, note, err := Render(ProductAPIM, TemplateCompleted, Progress{}, gen)
+	out, note, err := Render(ProductAPIM, TemplateCompleted, testProgress, gen)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,39 +98,52 @@ func TestRender_TipInserted(t *testing.T) {
 	if !strings.Contains(out.Body, "\n\nA good next step for many teams is adding security policies.\n\n") {
 		t.Errorf("tip not inserted cleanly:\n%s", out.Body)
 	}
-	if gen.lastCall.Product != "WSO2 API Platform" || gen.lastCall.Stage == "" {
+	if gen.lastCall.Product != "WSO2 API Platform" || gen.lastCall.Stage == "" ||
+		gen.lastCall.LastStep != testProgress.Done || gen.lastCall.NextStep != testProgress.Next {
 		t.Errorf("unexpected prompt: %+v", gen.lastCall)
 	}
 }
 
-func TestRender_NoKeyStillReturnsEmail(t *testing.T) {
-	out, note, err := Render(ProductAPIM, TemplateCompleted, Progress{}, &fakeGen{err: ErrNoAPIKey})
+func TestRender_NoKeyUsesFixedStageTip(t *testing.T) {
+	out, note, err := Render(ProductAPIM, TemplateCompleted, testProgress, &fakeGen{err: ErrNoAPIKey})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(note, "ANTHROPIC_API_KEY") {
 		t.Errorf("expected a clear note about the missing key, got %q", note)
 	}
-	if strings.Contains(out.Body, "{{") || strings.Contains(out.Body, "\n\n\n") {
-		t.Errorf("tip paragraph not removed cleanly:\n%q", out.Body)
+	want := "It appears you have already created and deployed an API. A natural next step would be testing it with a test key, and I would be happy to help you with that."
+	if !strings.Contains(out.Body, want) {
+		t.Errorf("expected the fixed stage tip:\n%s", out.Body)
 	}
 }
 
-func TestRender_TipThatRevealsActivityIsDropped(t *testing.T) {
+// Mentioning steps is allowed, but surveillance wording is replaced by the
+// fixed sentence.
+func TestRender_SurveillanceWordingReplaced(t *testing.T) {
 	out, note, err := Render(ProductAPIM, TemplateSkippedDidSomething, testProgress, &fakeGen{tip: "I noticed you deployed your API, so try rate limits."})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(out.Body, "noticed") {
-		t.Errorf("tip that reveals activity must be dropped:\n%s", out.Body)
+	if strings.Contains(out.Body, "noticed") || !strings.Contains(out.Body, "It appears you have already") {
+		t.Errorf("expected the fixed stage tip instead of surveillance wording:\n%s", out.Body)
 	}
 	if note == "" {
-		t.Error("expected a note explaining the dropped tip")
+		t.Error("expected a note explaining the replaced tip")
+	}
+}
+
+// Claude's tip may mention the user's steps (mentor feedback, 2026-10-16).
+func TestRender_TipMayMentionSteps(t *testing.T) {
+	tip := "It appears you have already created and deployed an API. Testing it with a test key is a good next step, and I would be glad to help."
+	out, note, _ := Render(ProductAPIM, TemplateCompleted, testProgress, &fakeGen{tip: tip})
+	if !strings.Contains(out.Body, tip) || note != "" {
+		t.Errorf("expected Claude's tip to be used:\nbody=%s\nnote=%q", out.Body, note)
 	}
 }
 
 func TestRender_GeneratorErrorStillReturnsEmail(t *testing.T) {
-	out, note, err := Render(ProductAsgardeo, TemplateCompleted, Progress{}, &fakeGen{err: errors.New("boom")})
+	out, note, err := Render(ProductAsgardeo, TemplateCompleted, testProgress, &fakeGen{err: errors.New("boom")})
 	if err != nil || out.Body == "" || note == "" {
 		t.Errorf("expected email with note, got err=%v note=%q", err, note)
 	}
@@ -148,7 +161,7 @@ func TestRender_SkippedDidSomething_UsesProgress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.Body, "It appears you have already created and deployed an API. A natural next step would be testing it with a test key.") {
+	if !strings.Contains(out.Body, "It appears you have already created and deployed an API. A natural next step would be testing it with a test key") {
 		t.Errorf("progress not filled in:\n%s", out.Body)
 	}
 	if !strings.Contains(out.Body, "convenient time tomorrow") {
@@ -162,15 +175,14 @@ func TestRender_MissingProgressFails(t *testing.T) {
 	}
 }
 
-// The follow-up tip sits at the end of a sentence; without a tip there must
-// be no stray space or placeholder left behind.
-func TestRender_FollowUpWithoutTip(t *testing.T) {
-	out, _, err := Render(ProductAsgardeo, TemplateFollowUpDidSomething, Progress{}, &fakeGen{err: ErrNoAPIKey})
+// Without Claude, the follow-up still gets the fixed stage tip.
+func TestRender_FollowUpFixedTip(t *testing.T) {
+	out, _, err := Render(ProductAsgardeo, TemplateFollowUpDidSomething, testProgress, &fakeGen{err: ErrNoAPIKey})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(out.Body, "{{") || strings.Contains(out.Body, " \n") {
-		t.Errorf("tip not removed cleanly:\n%q", out.Body)
+	if strings.Contains(out.Body, "{{") || !strings.Contains(out.Body, "It appears you have already") {
+		t.Errorf("expected the fixed stage tip in the follow-up:\n%q", out.Body)
 	}
 }
 
@@ -207,15 +219,15 @@ func TestTemplates_FirstPersonOnly(t *testing.T) {
 	}
 }
 
-// Each template has its own non-marketing subject (2026-10-16).
+// Each template has its own technical-help subject (2026-10-16).
 func TestSubjects(t *testing.T) {
 	want := map[TemplateID]string{
-		TemplateCompleted:            "Next steps with your WSO2 API Platform setup",
+		TemplateCompleted:            "Technical help with your next steps in WSO2 API Platform",
 		TemplateSkippedDidSomething:  "Technical support for your WSO2 API Platform trial",
-		TemplateSkippedDidNothing:    "Help with your WSO2 API Platform setup",
-		TemplateDidNothing:           "How's your WSO2 API Platform setup going?",
-		TemplateFollowUpDidSomething: "Following up on your WSO2 API Platform setup",
-		TemplateFollowUpDidNothing:   "Following up on your WSO2 API Platform setup",
+		TemplateSkippedDidNothing:    "Technical help getting started with WSO2 API Platform",
+		TemplateDidNothing:           "Technical support for your WSO2 API Platform setup",
+		TemplateFollowUpDidSomething: "Following up: technical help with your WSO2 API Platform setup",
+		TemplateFollowUpDidNothing:   "Following up: technical help with your WSO2 API Platform setup",
 	}
 	for id, subject := range want {
 		out, _, err := Render(ProductAPIM, id, testProgress, &fakeGen{})

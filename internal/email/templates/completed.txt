@@ -1,9 +1,7 @@
-Subject: Next steps with your {{product_name}} setup
+Subject: Technical help with your next steps in {{product_name}}
 
 I hope your experience with {{product_name}} has been going well so far.
 
 {{stage_tip}}
-
-As you move beyond the initial setup, teams typically focus on {{next_steps}}. I would be glad to support you with any of these, or with requirements specific to your use case.
 
 If you have any questions, please reply to this email and I will be happy to assist.

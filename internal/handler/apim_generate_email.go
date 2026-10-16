@@ -99,17 +99,20 @@ func APIMGenerateEmail(client apimClient, classifier classificationClient, gener
 
 		pa := summary.ProductActivity
 		var templateID email.TemplateID
+		var progress email.Progress
 		if isFollowUp {
 			sinceHits := apim.HitsSince(result.Result.Hits, firstEmailDate)
 			since := apim.Normalize(sinceHits, len(sinceHits)).ProductActivity
 			templateID = email.SelectFollowUp(since.HasMeaningfulActivity)
+			progress = email.APIMProgress(since)
 		} else {
 			templateID = email.Select(email.ProductAPIM, email.Signals{
 				Completed:   pa.QuickStartCompleted,
 				Skipped:     pa.QuickStartSkipped,
 				HasActivity: pa.HasMeaningfulActivity,
 			})
+			progress = email.APIMProgress(pa)
 		}
-		writeGeneratedEmail(w, email.ProductAPIM, templateID, email.APIMProgress(pa), validationResult.Outcome, validationResult.Tags, generator)
+		writeGeneratedEmail(w, email.ProductAPIM, templateID, progress, validationResult.Outcome, validationResult.Tags, generator)
 	}
 }

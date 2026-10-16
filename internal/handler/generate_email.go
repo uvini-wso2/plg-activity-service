@@ -171,20 +171,22 @@ func GenerateEmail(client eventsClient, classifier classificationClient, generat
 		}
 
 		var templateID email.TemplateID
+		var progress email.Progress
 		if isFollowUp {
 			// Asgardeo activity since the first email = onboarding progress
 			// (its data has no events after onboarding).
 			since := moesif.Normalize(moesif.HitsSince(result.Result.Hits, firstEmailDate)).ProductActivity
 			templateID = email.SelectFollowUp(since.ApplicationCreated || since.HasCompletedOnboarding)
+			progress = email.AsgardeoProgress(since)
 		} else {
 			// Asgardeo has no events after onboarding, so HasActivity stays
-			// false: "skipped, did something" (the only template that
-			// mentions progress) is API Platform only.
+			// false: "skipped, did something" is API Platform only.
 			templateID = email.Select(email.ProductAsgardeo, email.Signals{
 				Completed: summary.ProductActivity.HasCompletedOnboarding,
 				Skipped:   summary.ProductActivity.OnboardingSkipped,
 			})
+			progress = email.AsgardeoProgress(summary.ProductActivity)
 		}
-		writeGeneratedEmail(w, email.ProductAsgardeo, templateID, email.Progress{}, validationResult.Outcome, validationResult.Tags, generator)
+		writeGeneratedEmail(w, email.ProductAsgardeo, templateID, progress, validationResult.Outcome, validationResult.Tags, generator)
 	}
 }
