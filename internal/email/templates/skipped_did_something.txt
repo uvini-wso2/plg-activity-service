@@ -1,4 +1,4 @@
-Subject: Technical support for your WSO2 API Platform trial
+Subject: Assistance with your WSO2 API Platform trial
 
 I hope your work with {{product_name}} is progressing well.
 

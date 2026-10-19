@@ -1,4 +1,4 @@
-Subject: Following up: technical help with your {{product_name}} setup
+Subject: Follow-up on your {{product_name}} progress
 
 I am following up on my previous email in case it is helpful.
 

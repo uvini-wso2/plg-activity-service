@@ -1,4 +1,4 @@
-Subject: Technical help with your next steps in {{product_name}}
+Subject: Recommended next steps for your {{product_name}} setup
 
 I hope your experience with {{product_name}} has been going well so far.
 

@@ -1,4 +1,4 @@
-Subject: Technical help getting started with {{product_name}}
+Subject: Support with configuring {{product_name}}
 
 I hope you are getting started smoothly with {{product_name}}.
 

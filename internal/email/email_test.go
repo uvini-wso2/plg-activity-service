@@ -78,7 +78,7 @@ func TestRender_DidNothing_Asgardeo(t *testing.T) {
 	if out.Body != want {
 		t.Errorf("body mismatch:\n got: %q\nwant: %q", out.Body, want)
 	}
-	if out.Subject != "Technical support for your Asgardeo setup" {
+	if out.Subject != "Checking in on your Asgardeo setup" {
 		t.Errorf("subject = %q", out.Subject)
 	}
 	if gen.calls != 0 || note != "" {
@@ -222,12 +222,12 @@ func TestTemplates_FirstPersonOnly(t *testing.T) {
 // Each template has its own technical-help subject (2026-10-16).
 func TestSubjects(t *testing.T) {
 	want := map[TemplateID]string{
-		TemplateCompleted:            "Technical help with your next steps in WSO2 API Platform",
-		TemplateSkippedDidSomething:  "Technical support for your WSO2 API Platform trial",
-		TemplateSkippedDidNothing:    "Technical help getting started with WSO2 API Platform",
-		TemplateDidNothing:           "Technical support for your WSO2 API Platform setup",
-		TemplateFollowUpDidSomething: "Following up: technical help with your WSO2 API Platform setup",
-		TemplateFollowUpDidNothing:   "Following up: technical help with your WSO2 API Platform setup",
+		TemplateCompleted:            "Recommended next steps for your WSO2 API Platform setup",
+		TemplateSkippedDidSomething:  "Assistance with your WSO2 API Platform trial",
+		TemplateSkippedDidNothing:    "Support with configuring WSO2 API Platform",
+		TemplateDidNothing:           "Checking in on your WSO2 API Platform setup",
+		TemplateFollowUpDidSomething: "Follow-up on your WSO2 API Platform progress",
+		TemplateFollowUpDidNothing:   "Follow-up regarding your WSO2 API Platform setup",
 	}
 	for id, subject := range want {
 		out, _, err := Render(ProductAPIM, id, testProgress, &fakeGen{})
