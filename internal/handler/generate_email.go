@@ -120,7 +120,11 @@ func GenerateEmail(client eventsClient, classifier classificationClient, generat
 			return
 		}
 
-		emailAddr := strings.TrimSpace(r.URL.Query().Get("email"))
+		emailAddr, errMsg := validateEmailParam(r.URL.Query().Get("email"))
+		if errMsg != "" {
+			http.Error(w, `{"error":"invalid email"}`, http.StatusBadRequest)
+			return
+		}
 
 		criteria := moesif.FilterCriteria{
 			CompanyID: companyID,

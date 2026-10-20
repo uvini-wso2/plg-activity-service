@@ -64,8 +64,11 @@ func (c *Client) Classify(email string) (Response, error) {
 		return Response{}, fmt.Errorf("read response: %w", err)
 	}
 
+	// CHANGED (2026-10-20, threat model): the response body is NOT included.
+	// This API receives the prospect's email, and its error bodies may echo
+	// it back; this error is logged, so only the status code is kept.
 	if resp.StatusCode != http.StatusOK {
-		return Response{}, fmt.Errorf("classification api returned status %d: %s", resp.StatusCode, string(respBytes))
+		return Response{}, fmt.Errorf("classification api returned status %d", resp.StatusCode)
 	}
 
 	var result Response

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
-	"strings"
 
 	"github.com/uvini-wso2/plg-activity-service/internal/moesif"
 	"github.com/uvini-wso2/plg-activity-service/internal/validation"
@@ -33,7 +32,11 @@ func Validate(client eventsClient, classifier classificationClient) http.Handler
 			return
 		}
 
-		email := strings.TrimSpace(r.URL.Query().Get("email"))
+		email, errMsg := validateEmailParam(r.URL.Query().Get("email"))
+		if errMsg != "" {
+			http.Error(w, `{"error":"invalid email"}`, http.StatusBadRequest)
+			return
+		}
 
 		criteria := moesif.FilterCriteria{
 			CompanyID: companyID,

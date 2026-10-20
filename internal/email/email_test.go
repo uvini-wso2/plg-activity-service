@@ -255,3 +255,12 @@ func TestRender_SkippedDidNothing_ResumeHint(t *testing.T) {
 		t.Error("template 3 must not assume the user started the guided setup")
 	}
 }
+
+// Upstream error details stay in the logs; the note returned to the caller
+// is a fixed message (threat model, 2026-10-20).
+func TestRender_NoteHidesUpstreamError(t *testing.T) {
+	_, note, _ := Render(ProductAPIM, TemplateCompleted, testProgress, &fakeGen{err: errors.New("anthropic returned status 401: {secret detail}")})
+	if strings.Contains(note, "secret detail") || strings.Contains(note, "401") {
+		t.Errorf("note leaks upstream error: %q", note)
+	}
+}

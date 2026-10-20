@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
-	"strings"
 
 	"github.com/uvini-wso2/plg-activity-service/internal/apim"
 	"github.com/uvini-wso2/plg-activity-service/internal/email"
@@ -47,7 +46,11 @@ func APIMGenerateEmail(client apimClient, classifier classificationClient, gener
 			return
 		}
 
-		emailAddr := strings.TrimSpace(r.URL.Query().Get("email"))
+		emailAddr, errMsg := validateEmailParam(r.URL.Query().Get("email"))
+		if errMsg != "" {
+			http.Error(w, `{"error":"invalid email"}`, http.StatusBadRequest)
+			return
+		}
 
 		criteria := apim.FilterCriteria{
 			CompanyID: companyID,

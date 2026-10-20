@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/uvini-wso2/plg-activity-service/internal/redact"
 )
 
 // Config holds settings for the real Anthropic API client.
@@ -89,7 +91,7 @@ func (c *Client) Generate(p Prompt) (string, error) {
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("anthropic returned status %d: %s", resp.StatusCode, string(respBytes))
+		return "", fmt.Errorf("anthropic returned status %d: %s", resp.StatusCode, redact.Body(respBytes))
 	}
 
 	var result struct {

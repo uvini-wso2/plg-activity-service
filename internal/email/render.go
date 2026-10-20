@@ -1,6 +1,7 @@
 package email
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -76,8 +77,14 @@ func stageTip(id TemplateID, fill FillIns, progress Progress, gen Generator) (st
 		HelpTopics: fill.HelpTopics,
 	})
 	if err != nil {
+		// The full error goes to the logs only. The note in the API response
+		// is a fixed message, so upstream error details never reach the
+		// caller (threat model, 2026-10-20).
 		slog.Warn("stage tip generation failed; using the fixed sentence", "template", id, "error", err)
-		return fallback, "stage tip written without Claude: " + err.Error()
+		if errors.Is(err, ErrNoAPIKey) {
+			return fallback, "stage tip written without Claude: ANTHROPIC_API_KEY is not configured"
+		}
+		return fallback, "stage tip written without Claude: generation is currently unavailable"
 	}
 	tip = cleanTip(tip)
 	if tip == "" {

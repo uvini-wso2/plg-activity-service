@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -82,5 +83,23 @@ func TestClassify_MalformedResponse(t *testing.T) {
 	_, err := client.Classify("jane@acme.com")
 	if err == nil {
 		t.Error("expected an error when response body isn't valid JSON, got nil")
+	}
+}
+
+// An error body that echoes the email must not end up in the error (which
+// is logged). ADDED 2026-10-20 (threat model).
+func TestClassify_ErrorDoesNotIncludeBody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		w.Write([]byte(`{"message":"invalid email jane@example.com"}`))
+	}))
+	defer srv.Close()
+
+	_, err := NewClient(Config{BaseURL: srv.URL}).Classify("jane@example.com")
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if strings.Contains(err.Error(), "jane@example.com") || !strings.Contains(err.Error(), "400") {
+		t.Errorf("error should hold the status only, got %q", err)
 	}
 }

@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"github.com/uvini-wso2/plg-activity-service/internal/redact"
 )
 
 // Config holds the settings needed to construct a Client.
@@ -66,7 +68,7 @@ func (c *Client) do(method, path string, body interface{}) ([]byte, error) {
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("moesif returned status %d: %s", resp.StatusCode, string(respBytes))
+		return nil, fmt.Errorf("moesif returned status %d: %s", resp.StatusCode, redact.Body(respBytes))
 	}
 
 	return respBytes, nil
