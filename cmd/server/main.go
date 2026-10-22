@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/joho/godotenv"
 	"github.com/uvini-wso2/plg-activity-service/internal/apim"
@@ -71,13 +72,26 @@ func main() {
 		mux.HandleFunc("GET /apim/events", handler.APIMEvents(apimClient))
 		slog.Info("raw activity routes enabled (local/testing only)")
 	}
+	// Timeouts protect against slow or stuck clients holding connections
+	// open (gosec G114, threat model 2026-10-22). WriteTimeout is long
+	// because a draft can wait on several Moesif pages and Claude.
+	srv := &http.Server{
+		Addr:              ":" + port,
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      120 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
 	slog.Info("starting server", "port", port)
-	if err := http.ListenAndServe(":"+port, mux); err != nil {
+	if err := srv.ListenAndServe(); err != nil {
 		slog.Error("server failed", "error", err)
 	}
 }
 
 func healthHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+	if err := json.NewEncoder(w).Encode(map[string]string{"status": "ok"}); err != nil {
+		slog.Warn("writing health response failed", "error", err)
+	}
 }

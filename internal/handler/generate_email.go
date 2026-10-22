@@ -70,14 +70,16 @@ func writeGeneratedEmail(w http.ResponseWriter, product email.Product, templateI
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(generateEmailResponse{
+	if err := json.NewEncoder(w).Encode(generateEmailResponse{
 		Outcome:  outcome,
 		Tags:     tags,
 		Template: rendered.Template,
 		Subject:  rendered.Subject,
 		Body:     rendered.Body,
 		Note:     note,
-	})
+	}); err != nil {
+		slog.Warn("writing response failed", "error", err)
+	}
 }
 
 // GenerateEmail handles GET /asgardeo/generate-email?company_id=...&user_id=...&email=...
@@ -166,11 +168,13 @@ func GenerateEmail(client eventsClient, classifier classificationClient, generat
 
 		if validationResult.Outcome == validation.OutcomeExcluded {
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(generateEmailResponse{
+			if err := json.NewEncoder(w).Encode(generateEmailResponse{
 				Outcome: validationResult.Outcome,
 				Tags:    validationResult.Tags,
 				Note:    "email generation skipped for Excluded prospects",
-			})
+			}); err != nil {
+				slog.Warn("writing response failed", "error", err)
+			}
 			return
 		}
 

@@ -75,7 +75,7 @@ func (c *Client) Search(criteria FilterCriteria) (SearchResponse, error) {
 		}
 
 		respBytes, err := io.ReadAll(resp.Body)
-		resp.Body.Close()
+		_ = resp.Body.Close() // nothing useful to do if closing fails
 		if err != nil {
 			return SearchResponse{}, fmt.Errorf("read response: %w", err)
 		}

@@ -92,11 +92,13 @@ func APIMGenerateEmail(client apimClient, classifier classificationClient, gener
 
 		if validationResult.Outcome == validation.OutcomeExcluded {
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(generateEmailResponse{
+			if err := json.NewEncoder(w).Encode(generateEmailResponse{
 				Outcome: validationResult.Outcome,
 				Tags:    validationResult.Tags,
 				Note:    "email generation skipped for Excluded prospects",
-			})
+			}); err != nil {
+				slog.Warn("writing response failed", "error", err)
+			}
 			return
 		}
 
