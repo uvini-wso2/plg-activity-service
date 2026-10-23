@@ -7,11 +7,12 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/uvini-wso2/plg-activity-service/internal/portal"
 	"github.com/uvini-wso2/plg-activity-service/internal/validation"
 )
 
-// prospectRequest holds the parameters shared by /validate and
-// /generate-email.
+// prospectRequest holds the parameters shared by /validate,
+// /generate-email and /activity.
 type prospectRequest struct {
 	productName string
 	source      ProductSource
@@ -20,9 +21,9 @@ type prospectRequest struct {
 	email       string
 }
 
-// parseProspectRequest reads product, company_id, user_id and email. On a
-// bad value it writes a 400 response and returns false.
-func parseProspectRequest(w http.ResponseWriter, r *http.Request, products Products) (prospectRequest, bool) {
+// parseLookup reads product, company_id and user_id. On a bad value it
+// writes a 400 response and returns false.
+func parseLookup(w http.ResponseWriter, r *http.Request, products Products) (prospectRequest, bool) {
 	q := r.URL.Query()
 	name := strings.ToLower(strings.TrimSpace(q.Get("product")))
 	source, ok := products[name]
@@ -44,12 +45,22 @@ func parseProspectRequest(w http.ResponseWriter, r *http.Request, products Produ
 		http.Error(w, `{"error":"at least one of company_id or user_id query parameters is required"}`, http.StatusBadRequest)
 		return prospectRequest{}, false
 	}
-	emailAddr, errMsg := validateEmailParam(q.Get("email"))
+	return prospectRequest{productName: name, source: source, companyID: companyID, userID: userID}, true
+}
+
+// parseProspectRequest is parseLookup plus the optional email.
+func parseProspectRequest(w http.ResponseWriter, r *http.Request, products Products) (prospectRequest, bool) {
+	req, ok := parseLookup(w, r, products)
+	if !ok {
+		return req, false
+	}
+	emailAddr, errMsg := validateEmailParam(r.URL.Query().Get("email"))
 	if errMsg != "" {
 		http.Error(w, `{"error":"invalid email"}`, http.StatusBadRequest)
 		return prospectRequest{}, false
 	}
-	return prospectRequest{productName: name, source: source, companyID: companyID, userID: userID, email: emailAddr}, true
+	req.email = emailAddr
+	return req, true
 }
 
 // assessment is the result of milestones 01 (classify) and 02 (validate).
@@ -119,16 +130,21 @@ func assessProspect(w http.ResponseWriter, req prospectRequest, classifier class
 	return a, true
 }
 
-// validateResponse is the /validate response. "activity" is the product's
-// activity summary; it is absent when the prospect was excluded by email
-// alone, because Moesif is then never called.
+// validateResponse is the /validate response, kept short (mentor decision,
+// 2026-10-23): the outcome, who and when, and the portal fields, whose
+// initialActivityLevel summarises the activity. The full activity list is
+// available from /activity. Everything after "domain" is absent when the
+// prospect was excluded by email alone, because Moesif is then never called.
 type validateResponse struct {
-	Product  string             `json:"product"`
-	Outcome  validation.Outcome `json:"outcome"`
-	Tags     []string           `json:"tags"`
-	Email    string             `json:"email"`
-	Domain   string             `json:"domain"`
-	Activity any                `json:"activity,omitempty"`
+	Product          string             `json:"product"`
+	Outcome          validation.Outcome `json:"outcome"`
+	Tags             []string           `json:"tags"`
+	Email            string             `json:"email"`
+	Domain           string             `json:"domain"`
+	OrganizationName string             `json:"organizationName,omitempty"`
+	FirstSeen        string             `json:"firstSeen,omitempty"`
+	LastActivity     string             `json:"lastActivity,omitempty"`
+	PortalFields     *portal.Fields     `json:"portalFields,omitempty"`
 }
 
 // Validate handles GET /validate?product=asgardeo|apim&company_id=...&user_id=...&email=...
@@ -154,11 +170,41 @@ func Validate(products Products, classifier classificationClient) http.HandlerFu
 			Domain:  a.domain,
 		}
 		if a.act != nil {
-			resp.Activity = a.act.summary
+			resp.OrganizationName = a.act.organizationName
+			resp.FirstSeen = a.act.firstSeen
+			resp.LastActivity = a.act.lastActivity
+			resp.PortalFields = &a.act.portalFields
 		}
 
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(resp); err != nil {
+			slog.Warn("writing response failed", "error", err)
+		}
+	}
+}
+
+// Activity handles GET /activity?product=asgardeo|apim&company_id=...&user_id=...
+//
+// ADDED (2026-10-23): the full activity list, split out of /validate so
+// that response stays short. Reads Moesif only: no email classification
+// and no outcome.
+func Activity(products Products) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		req, ok := parseLookup(w, r, products)
+		if !ok {
+			return
+		}
+		act, err := req.source.load(req.companyID, req.userID)
+		if err != nil {
+			slog.Error("moesif search failed", "product", req.productName, "error", err)
+			http.Error(w, `{"error":"failed to fetch activity data"}`, http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(struct {
+			Product  string `json:"product"`
+			Activity any    `json:"activity"`
+		}{req.productName, act.summary}); err != nil {
 			slog.Warn("writing response failed", "error", err)
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/joho/godotenv"
@@ -54,9 +55,10 @@ func main() {
 	// One route per job; the `product` query parameter picks the Moesif
 	// key and the product's activity rules (team decision 2026-10-23).
 	// To add a product, add its source here.
+	window := onboardingWindow()
 	products := handler.Products{
-		"asgardeo": handler.AsgardeoSource(asgardeoClient),
-		"apim":     handler.APIMSource(apimClient),
+		"asgardeo": handler.AsgardeoSource(asgardeoClient, window),
+		"apim":     handler.APIMSource(apimClient, window),
 	}
 
 	mux := http.NewServeMux()
@@ -65,6 +67,8 @@ func main() {
 	mux.HandleFunc("GET /validate", handler.Validate(products, classifier))
 	// Milestone 03 (extra output): draft an outreach email.
 	mux.HandleFunc("GET /generate-email", handler.GenerateEmail(products, classifier, emailGenerator))
+	// Full activity list behind the portal fields (mentor decision 2026-10-23).
+	mux.HandleFunc("GET /activity", handler.Activity(products))
 
 	// Raw activity routes are for local debugging only and are never
 	// exposed: they are not in openapi.yaml, and they are registered only
@@ -86,10 +90,26 @@ func main() {
 		WriteTimeout:      120 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-	slog.Info("starting server", "port", port)
+	slog.Info("starting server", "port", port, "onboardingWindow", window)
 	if err := srv.ListenAndServe(); err != nil {
 		slog.Error("server failed", "error", err)
 	}
+}
+
+// onboardingWindow reads ONBOARDING_WINDOW_DAYS: how many days after
+// sign-up count as the user's onboarding (team lead, 2026-10-23: 1-3 days).
+// Falls back to the default for a missing or invalid value.
+func onboardingWindow() time.Duration {
+	raw := os.Getenv("ONBOARDING_WINDOW_DAYS")
+	if raw == "" {
+		return handler.DefaultOnboardingWindow
+	}
+	days, err := strconv.Atoi(raw)
+	if err != nil || days < 1 || days > 30 {
+		slog.Warn("invalid ONBOARDING_WINDOW_DAYS, using the default", "value", raw)
+		return handler.DefaultOnboardingWindow
+	}
+	return time.Duration(days) * 24 * time.Hour
 }
 
 func healthHandler(w http.ResponseWriter, r *http.Request) {

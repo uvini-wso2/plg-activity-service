@@ -8,6 +8,7 @@ import (
 	"github.com/uvini-wso2/plg-activity-service/internal/apim"
 	"github.com/uvini-wso2/plg-activity-service/internal/email"
 	"github.com/uvini-wso2/plg-activity-service/internal/moesif"
+	"github.com/uvini-wso2/plg-activity-service/internal/portal"
 	"github.com/uvini-wso2/plg-activity-service/internal/validation"
 )
 
@@ -32,8 +33,12 @@ type activity struct {
 	// discoveredEmail is used when the caller gives no email: the account
 	// owner for Asgardeo, the earliest-seen user for API Platform.
 	discoveredEmail string
-	// summary is returned as "activity" in the validate response.
+	// summary is the full activity list, returned by /activity.
 	summary any
+	// Short facts returned by /validate.
+	organizationName, firstSeen, lastActivity string
+	// portalFields are the CSM portal's onboarding fields (2026-10-23).
+	portalFields portal.Fields
 	// classify applies the product's outcome rules.
 	classify func(validation.EmailClassification) validation.Result
 	// draft picks the email template and progress (last and next step).
@@ -51,11 +56,20 @@ func (p Products) names() string {
 	return strings.Join(names, ", ")
 }
 
-// lookbackFrom is the fixed Moesif window: the service targets new sign-ups.
+// lookbackFrom is how far back Moesif is searched. It is wider than the
+// onboarding window so the user's sign-up can be found, and so follow-ups
+// can see activity since the first email.
 const lookbackFrom = "-30d"
 
+// DefaultOnboardingWindow: validation, the portal fields and first emails
+// look only at the first days after sign-up (team lead decision,
+// 2026-10-23: what the user did in the registration / quick-start /
+// onboarding sessions). Set with ONBOARDING_WINDOW_DAYS in main.go.
+const DefaultOnboardingWindow = 3 * 24 * time.Hour
+
 // AsgardeoSource reads Asgardeo activity with the Asgardeo Moesif key.
-func AsgardeoSource(client eventsClient) ProductSource {
+// `window` is the onboarding window after sign-up.
+func AsgardeoSource(client eventsClient, window time.Duration) ProductSource {
 	return ProductSource{
 		emailProduct: email.ProductAsgardeo,
 		load: func(companyID, userID string) (*activity, error) {
@@ -64,20 +78,27 @@ func AsgardeoSource(client eventsClient) ProductSource {
 				return nil, err
 			}
 			hits := result.Result.Hits
-			summary := moesif.Normalize(hits)
+			// Everything except follow-ups uses only the onboarding window.
+			onboarding := moesif.HitsInOnboardingWindow(hits, window)
+			summary := moesif.Normalize(onboarding)
 			return &activity{
-				discoveredEmail: summary.AccountOwnerEmail,
+				// The owner email can be on any event, so look at all of them.
+				discoveredEmail:  moesif.Normalize(hits).AccountOwnerEmail,
+				organizationName: summary.OrganizationName,
+				firstSeen:        summary.FirstSeen,
+				lastActivity:     summary.LastActivity,
 				summary: struct {
 					moesif.Summary
 					EventsFound int `json:"eventsFound"`
-				}{summary, result.Result.Total},
+				}{summary, len(onboarding)},
+				portalFields: moesif.PortalFields(onboarding),
 				classify: func(ec validation.EmailClassification) validation.Result {
 					return validation.Classify(ec, summary)
 				},
 				draft: func(since time.Time, isFollowUp bool) (email.TemplateID, email.Progress) {
 					if isFollowUp {
-						// Asgardeo activity since the first email = onboarding
-						// progress (its data has no events after onboarding).
+						// Follow-ups look at ALL activity since the first email,
+						// not just the onboarding window (team lead, 2026-10-23).
 						pa := moesif.Normalize(moesif.HitsSince(hits, since)).ProductActivity
 						return email.SelectFollowUp(pa.ApplicationCreated || pa.HasCompletedOnboarding), email.AsgardeoProgress(pa)
 					}
@@ -95,7 +116,8 @@ func AsgardeoSource(client eventsClient) ProductSource {
 }
 
 // APIMSource reads API Platform activity with the API Platform Moesif key.
-func APIMSource(client apimClient) ProductSource {
+// `window` is the onboarding window after sign-up.
+func APIMSource(client apimClient, window time.Duration) ProductSource {
 	return ProductSource{
 		emailProduct: email.ProductAPIM,
 		load: func(companyID, userID string) (*activity, error) {
@@ -104,15 +126,23 @@ func APIMSource(client apimClient) ProductSource {
 				return nil, err
 			}
 			hits := result.Result.Hits
-			summary := apim.Normalize(hits, result.Result.Total)
+			// Everything except follow-ups uses only the onboarding window.
+			onboarding := apim.HitsInOnboardingWindow(hits, window)
+			summary := apim.Normalize(onboarding, len(onboarding))
 			return &activity{
-				discoveredEmail: summary.FirstSeenUserEmail,
-				summary:         summary,
+				discoveredEmail:  summary.FirstSeenUserEmail,
+				organizationName: summary.OrganizationName,
+				firstSeen:        summary.FirstSeen,
+				lastActivity:     summary.LastActivity,
+				summary:          summary,
+				portalFields:     apim.PortalFields(onboarding),
 				classify: func(ec validation.EmailClassification) validation.Result {
 					return apim.Classify(ec, summary)
 				},
 				draft: func(since time.Time, isFollowUp bool) (email.TemplateID, email.Progress) {
 					if isFollowUp {
+						// Follow-ups look at ALL activity since the first email,
+						// not just the onboarding window (team lead, 2026-10-23).
 						sinceHits := apim.HitsSince(hits, since)
 						pa := apim.Normalize(sinceHits, len(sinceHits)).ProductActivity
 						return email.SelectFollowUp(pa.HasMeaningfulActivity), email.APIMProgress(pa)

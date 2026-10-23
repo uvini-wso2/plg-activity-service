@@ -3,7 +3,7 @@
 The PLG CS team checks every new sign-up by hand: they classify the user's email and look up their product activity in Moesif to decide whether to reach out. This Go service automates that, in three milestones:
 
 1. **Classify** the email through the PLG email classification API. Disposable, WSO2 and provider-testing emails are excluded straight away.
-2. **Validate** product activity: read the last 30 days of events from Moesif and decide whether the prospect is **Eligible** or **Monitored**.
+2. **Validate** product activity: read what the user did in their first days after sign-up (registration, quick start, onboarding) and decide whether they are **Eligible** or **Monitored**.
 3. **Generate** a draft outreach email (an extra output) for a CS engineer to review and send.
 
 The service only reads data and returns results. It never sends emails, stores data or changes anything. Products: **Asgardeo** and **API Platform** (`apim`).
@@ -23,6 +23,7 @@ go test ./...
 ```bash
 curl "http://localhost:8081/validate?product=apim&company_id=<id>&email=<email>"
 curl "http://localhost:8081/generate-email?product=asgardeo&company_id=<id>&email=<email>"
+curl "http://localhost:8081/activity?product=apim&company_id=<id>"
 ```
 
 ---
@@ -31,8 +32,9 @@ curl "http://localhost:8081/generate-email?product=asgardeo&company_id=<id>&emai
 
 | Route | Purpose |
 |---|---|
-| `GET /validate` | Milestones 01 and 02: outcome, tags and activity summary |
+| `GET /validate` | Milestones 01 and 02: outcome, tags and the portal fields (short response) |
 | `GET /generate-email` | Milestone 03: a draft email (runs 01 and 02 first) |
+| `GET /activity` | The full activity list for the onboarding window, behind the portal fields (Moesif only, no classification) |
 | `GET /health` | `{"status":"ok"}` |
 
 **Parameters**
@@ -41,8 +43,12 @@ curl "http://localhost:8081/generate-email?product=asgardeo&company_id=<id>&emai
 |---|---|---|
 | `product` | Yes | `asgardeo` or `apim`. Selects the Moesif key and the product's activity rules |
 | `company_id` / `user_id` | At least one | Moesif identifiers |
-| `email` | Recommended | Classified first, so excluded emails skip Moesif. If omitted, it is found from the activity data (Asgardeo: account owner; API Platform: earliest-seen user) |
+| `email` | Recommended (not used by `/activity`) | Classified first, so excluded emails skip Moesif. If omitted, it is found from the activity data (Asgardeo: account owner; API Platform: earliest-seen user) |
 | `first_email_date` | `generate-email` only | `YYYY-MM-DD`. Turns the draft into a follow-up based on activity since that date |
+
+### Which activity is used
+
+The team is interested in what users do when they register, so validation, the portal fields and first emails use only the **onboarding window**: the first `ONBOARDING_WINDOW_DAYS` days (default 3) after the user's first event (their sign-up). Moesif is still searched over the last 30 days, to find the sign-up and for follow-ups: a **follow-up** email looks at all activity since `first_email_date`.
 
 ### How the outcome is decided
 
@@ -51,11 +57,23 @@ curl "http://localhost:8081/generate-email?product=asgardeo&company_id=<id>&emai
 | 1 | Disposable email | Excluded | Disposable Domain | No |
 | 2 | WSO2 domain | Excluded | WSO2 Domain | No |
 | 3 | `provider_testing` (e.g. `test@gmail.com`) | Excluded | Invalid Email | No |
-| 4 | Corporate email | Eligible | Corporate Domain | Yes (for the activity summary and draft) |
+| 4 | Corporate email | Eligible | Corporate Domain | Yes (for the portal fields and draft) |
 | 5 | Personal email with meaningful activity | Eligible | Meaningful Product Activities | Yes |
 | 6 | Anything else | Monitored | — | Yes |
 
 Rules 1–3 depend only on the email (`validation.ExcludeEarly`). "Meaningful activity" differs per product: Asgardeo counts an application created or an onboarding step reached; API Platform counts an API created, deployed, tested, promoted, a key generated or a gateway activated.
+
+### Portal fields
+
+`/validate` returns `portalFields`, the onboarding fields the CS team used to fill in by hand in the CSM portal, with the portal's exact labels. `initialActivityLevel` summarises the activity, so the full activity list is not in `/validate`; use `/activity` for it. Portal fields are absent when a prospect is excluded by email alone (Moesif is not called).
+
+| Field | How it is worked out |
+|---|---|
+| `initialSessionDurationMinutes` | First login session. API Platform: first sign-in until the next sign-in or 30 minutes of inactivity. Asgardeo has no login events: first event until 30 minutes of inactivity |
+| `onboardingStatus` | **Completed** (guided setup finished), **Skipped** (Skip pressed), **Dropped Off** (started, left without skipping), **Unknown** |
+| `initialActivityLevel` | First match wins: **High** (API Platform only: building outside the quick start, or signing in again later), **Moderate** (setup completed), **Unknown** (no events, or skipped on the first step), **Low** (started and left), **None** (never used the guided setup) |
+| `onboardingExitPoint` | `Completed`, `Skipped` for a first-step skip, otherwise the last step reached |
+| `onboardingCompletionTimeMinutes` | First onboarding event to completion; null unless Completed |
 
 ### Email generation
 
@@ -77,6 +95,7 @@ Rules 1–3 depend only on the email (`validation.ExcludeEarly`). "Meaningful ac
 | `CLASSIFICATION_API_BASE_URL` | Config | Classification API base URL |
 | `CLASSIFICATION_API_AUTH_HEADER` | Config | Header for the credential (`Test-Key` on Stage) |
 | `ANTHROPIC_MODEL` | Config, optional | Overrides the default model |
+| `ONBOARDING_WINDOW_DAYS` | Config, optional | Days after sign-up used for validation, portal fields and first emails (default 3) |
 | `ENABLE_RAW_ACTIVITY_ROUTES` | Local only | `true` enables the debug routes `/asgardeo/events` and `/apim/events`; never set in deployments |
 
 Never commit `.env`.
@@ -87,7 +106,7 @@ Never commit `.env`.
 
 - **Component:** `plg-activity-service`, Customer Success project, Dockerfile build (Go 1.27.3, Alpine runtime, non-root user 10001), port 8081.
 - **Pipeline:** On-prem to Az → **Stage** (live) → Production (pending).
-- **Endpoint:** Public, OAuth2 on every route. `.choreo/component.yaml` (schema 1.2) points to `openapi.yaml`, so only `/validate`, `/generate-email` and `/health` are exposed.
+- **Endpoint:** Public, OAuth2 on every route. `.choreo/component.yaml` (schema 1.2) points to `openapi.yaml`, so only `/validate`, `/generate-email`, `/activity` and `/health` are exposed.
 - **Testing on Stage:** Test → Console → Stage → Get Test Key (valid for 10 minutes).
 
 ## Security
@@ -100,7 +119,8 @@ Keys are Choreo secrets; no emails or keys are logged (upstream error bodies are
 
 ```
 cmd/server/            server and route registration
-internal/handler/      /validate and /generate-email; products.go maps `product` to its source
+internal/handler/      /validate, /generate-email, /activity; products.go maps `product` to its source
+internal/portal/       portal field labels and session timing
 internal/validation/   outcome rules (ExcludeEarly, Classify) shared by all products
 internal/moesif/       Asgardeo activity
 internal/apim/         API Platform activity

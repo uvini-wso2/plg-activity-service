@@ -90,4 +90,7 @@ type RawMetadata struct {
 	// events fired inside the quick start; "project-grid" / "component-form"
 	// or absent for the same events fired from the console.
 	Location string `json:"location"`
+	// Step: the quick-start screen on QuickStart-Skipped (0 = first screen),
+	// ADDED 2026-10-23 for the portal fields.
+	Step OptionalInt `json:"step"`
 }

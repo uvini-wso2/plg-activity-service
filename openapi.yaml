@@ -7,8 +7,8 @@ paths:
   /validate:
     get:
       operationId: validateProspect
-      summary: Classify a prospect's email and validate their product activity
-      description: "Milestones 01 and 02. If an email is given, it is classified first; disposable, WSO2 and provider_testing emails are Excluded without a Moesif lookup. Otherwise activity is read from Moesif (last 30 days) and the outcome is Eligible or Monitored. If no email is given, it is found from the activity data."
+      summary: Classify a prospect's email, validate their product activity and fill the portal fields
+      description: "Milestones 01 and 02. If an email is given, it is classified first; disposable, WSO2 and provider_testing emails are Excluded without a Moesif lookup. Otherwise the user's activity in their first days after sign-up (the onboarding window, 3 days by default) is read from Moesif and the outcome is Eligible or Monitored. If no email is given, it is found from the activity data."
       parameters:
         - $ref: "#/components/parameters/Product"
         - $ref: "#/components/parameters/CompanyId"
@@ -37,7 +37,7 @@ paths:
     get:
       operationId: generateEmail
       summary: Draft an outreach email for a prospect
-      description: "Milestone 03, an extra output. Runs the same classification and validation as /validate, then picks a template from the prospect's progress and returns a draft. Nothing is sent. Without first_email_date the draft is a first email; with it, a follow-up based on activity since that date. No draft for Excluded prospects."
+      description: "Milestone 03, an extra output. Runs the same classification and validation as /validate, then picks a template from the prospect's progress and returns a draft. Nothing is sent. Without first_email_date the draft is a first email; with it, a follow-up based on all activity since that date. First emails use the onboarding window (the first days after sign-up). No draft for Excluded prospects."
       parameters:
         - $ref: "#/components/parameters/Product"
         - $ref: "#/components/parameters/CompanyId"
@@ -65,6 +65,44 @@ paths:
                 $ref: "#/components/schemas/Error"
         "502":
           description: "Moesif or the classification API failed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /activity:
+    get:
+      operationId: getActivity
+      summary: Get a prospect's full product activity list
+      description: "The detailed activity summary that /validate condenses into portalFields, for the user's first days after sign-up (the onboarding window). Reads Moesif only; no email classification and no outcome."
+      parameters:
+        - $ref: "#/components/parameters/Product"
+        - $ref: "#/components/parameters/CompanyId"
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: "Activity list"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  product:
+                    type: string
+                    enum:
+                      - asgardeo
+                      - apim
+                  activity:
+                    type: object
+                    description: "productActivity, firstSeen, lastActivity, eventsFound and more; fields differ by product."
+                    additionalProperties: true
+        "400":
+          description: "Missing or unknown product, invalid parameter, or no company_id or user_id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "Moesif failed"
           content:
             application/json:
               schema:
@@ -155,10 +193,45 @@ components:
           type: string
         domain:
           type: string
-        activity:
-          type: object
-          description: "The product's activity summary (productActivity, firstSeen, lastActivity and more; fields differ by product). Absent when the prospect was excluded by email alone, because Moesif is not called."
-          additionalProperties: true
+        organizationName:
+          type: string
+        firstSeen:
+          type: string
+          description: "Sri Lankan time. Absent when the prospect was excluded by email alone."
+        lastActivity:
+          type: string
+        portalFields:
+          $ref: "#/components/schemas/PortalFields"
+    PortalFields:
+      type: object
+      description: "The CSM portal's onboarding fields, worked out from Moesif events. Absent when the prospect was excluded by email alone."
+      properties:
+        initialSessionDurationMinutes:
+          type: integer
+          nullable: true
+          description: "First login session (API Platform: until the next sign-in or 30 minutes of inactivity; Asgardeo: until 30 minutes of inactivity). Null when there are no events."
+        initialActivityLevel:
+          type: string
+          enum:
+            - None
+            - Low
+            - Moderate
+            - High
+            - Unknown
+        onboardingStatus:
+          type: string
+          enum:
+            - Skipped
+            - Dropped Off
+            - Completed
+            - Unknown
+        onboardingExitPoint:
+          type: string
+          description: "\"Completed\", \"Skipped\" for a first-step skip, otherwise the last step reached. Empty when Unknown."
+        onboardingCompletionTimeMinutes:
+          type: integer
+          nullable: true
+          description: "First onboarding event to completion. Null unless Completed."
     GeneratedEmail:
       type: object
       required:

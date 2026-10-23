@@ -70,7 +70,7 @@ func newRouteFixture(category, domain string) *routeFixture {
 		apimClient: &routeAPIMClient{},
 		classifier: &routeClassifier{resp: classification.Response{Domain: domain, Category: category}},
 	}
-	f.products = Products{"asgardeo": AsgardeoSource(f.asg), "apim": APIMSource(f.apimClient)}
+	f.products = Products{"asgardeo": AsgardeoSource(f.asg, DefaultOnboardingWindow), "apim": APIMSource(f.apimClient, DefaultOnboardingWindow)}
 	return f
 }
 
@@ -143,8 +143,8 @@ func TestValidate_ExcludedByEmailSkipsMoesif(t *testing.T) {
 				if f.moesifCalls() != 0 {
 					t.Error("Moesif must not be called for a prospect excluded by email")
 				}
-				if _, present := body["activity"]; present {
-					t.Error("no activity expected when Moesif was not called")
+				if _, present := body["portalFields"]; present {
+					t.Error("no portalFields expected when Moesif was not called")
 				}
 			})
 		}
@@ -161,8 +161,12 @@ func TestValidate_CorporateReadsActivity(t *testing.T) {
 	if f.apimClient.calls != 1 || f.classifier.calls != 1 {
 		t.Errorf("expected one Moesif call and one classification (moesif=%d, classify=%d)", f.apimClient.calls, f.classifier.calls)
 	}
-	if _, present := body["activity"]; !present {
-		t.Error("expected the activity summary in the response")
+	if _, present := body["activity"]; present {
+		t.Error("the full activity list belongs to /activity, not /validate")
+	}
+	fields, _ := body["portalFields"].(map[string]any)
+	if fields == nil || fields["initialActivityLevel"] != "Unknown" || fields["onboardingStatus"] != "Unknown" {
+		t.Errorf("expected portalFields for an account with no events (Unknown), got %v", body["portalFields"])
 	}
 }
 
@@ -251,5 +255,56 @@ func TestGenerateEmail_BadFirstEmailDate(t *testing.T) {
 		if f.moesifCalls() != 0 || f.classifier.calls != 0 {
 			t.Errorf("first_email_date=%s: no upstream call expected", date)
 		}
+	}
+}
+
+func TestActivity_ReturnsFullListWithoutClassifying(t *testing.T) {
+	f := newRouteFixture(classification.CategoryCorporate, "acme.com")
+	rec := httptest.NewRecorder()
+	Activity(f.products)(rec, httptest.NewRequest(http.MethodGet, "/activity?product=apim&company_id=c1", nil))
+	var body map[string]any
+	json.Unmarshal(rec.Body.Bytes(), &body)
+	if rec.Code != http.StatusOK || body["product"] != "apim" {
+		t.Fatalf("got %d %v", rec.Code, body)
+	}
+	if _, present := body["activity"]; !present {
+		t.Error("expected the activity list")
+	}
+	if f.apimClient.calls != 1 || f.classifier.calls != 0 {
+		t.Errorf("expected one Moesif call and no classification (moesif=%d, classify=%d)", f.apimClient.calls, f.classifier.calls)
+	}
+
+	rec = httptest.NewRecorder()
+	Activity(f.products)(rec, httptest.NewRequest(http.MethodGet, "/activity?company_id=c1", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("missing product: expected 400, got %d", rec.Code)
+	}
+}
+
+// Validation looks only at the first days after sign-up: building in the
+// console a week later must not change the portal fields (2026-10-23).
+func TestValidate_UsesOnlyTheOnboardingWindow(t *testing.T) {
+	f := newRouteFixture(classification.CategoryCorporate, "acme.com")
+	f.apimClient.resp = apim.SearchResponse{Result: apim.HitsResult{Hits: []apim.RawHit{
+		{Source: apim.RawSource{ActionName: apim.ActionNameLandingSignInSucceeded, Request: apim.RawRequest{Time: "2026-10-13T05:00:00.000"}}},
+		{Source: apim.RawSource{ActionName: apim.ActionNameComponentDeployed, Metadata: apim.RawMetadata{Location: "component-form"}, Request: apim.RawRequest{Time: "2026-10-20T05:00:00.000"}}},
+	}, Total: 2}}
+	_, body := f.validate(t, "product=apim&company_id=c1&email=jane@acme.com")
+	fields, _ := body["portalFields"].(map[string]any)
+	if fields == nil || fields["initialActivityLevel"] != "None" {
+		t.Errorf("activity 7 days after sign-up should be ignored (want None), got %v", body["portalFields"])
+	}
+}
+
+// Follow-ups still see activity after the onboarding window.
+func TestGenerateEmail_FollowUpSeesActivityAfterTheWindow(t *testing.T) {
+	f := newRouteFixture(classification.CategoryCorporate, "acme.com")
+	f.apimClient.resp = apim.SearchResponse{Result: apim.HitsResult{Hits: []apim.RawHit{
+		{Source: apim.RawSource{ActionName: apim.ActionNameLandingSignInSucceeded, Request: apim.RawRequest{Time: "2026-10-01T05:00:00.000"}}},
+		{Source: apim.RawSource{ActionName: apim.ActionNameComponentDeployed, Request: apim.RawRequest{Time: "2026-10-12T05:00:00.000"}}},
+	}, Total: 2}}
+	_, body := f.generate(t, "product=apim&company_id=c1&email=jane@acme.com&first_email_date=2026-10-10")
+	if body["template"] != "followup_did_something" {
+		t.Errorf("follow-up should see activity after the onboarding window, got %v", body["template"])
 	}
 }
