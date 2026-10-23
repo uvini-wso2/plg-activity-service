@@ -8,20 +8,15 @@ import (
 	"time"
 
 	"github.com/uvini-wso2/plg-activity-service/internal/email"
-	"github.com/uvini-wso2/plg-activity-service/internal/moesif"
 	"github.com/uvini-wso2/plg-activity-service/internal/validation"
 )
 
-// generateEmailResponse is the shared response shape for both the
-// generated and skipped-generation cases, so the JSON contract stays
-// consistent either way.
-//
-// CHANGED (2026-10-14): the single generatedEmail string is replaced by
-// template + subject + body. "template" says which outreach template was
-// chosen from the prospect's activity. "note" explains anything left out
-// (e.g. the stage tip when no Anthropic key is configured) or why
-// generation was skipped.
+// generateEmailResponse is the /generate-email response, the same shape
+// whether a draft was generated or skipped. "template" names the chosen
+// outreach template; "note" explains anything left out (e.g. the stage tip
+// written without Claude) or why generation was skipped.
 type generateEmailResponse struct {
+	Product  string             `json:"product"`
 	Outcome  validation.Outcome `json:"outcome"`
 	Tags     []string           `json:"tags"`
 	Template email.TemplateID   `json:"template,omitempty"`
@@ -59,142 +54,64 @@ func parseFirstEmailDate(r *http.Request) (since time.Time, isFollowUp bool, err
 	return date.UTC(), true, ""
 }
 
-// writeGeneratedEmail renders the chosen template and writes the response.
-// Shared by the Asgardeo and APIM handlers.
-func writeGeneratedEmail(w http.ResponseWriter, product email.Product, templateID email.TemplateID, progress email.Progress, outcome validation.Outcome, tags []string, generator email.Generator) {
-	rendered, note, err := email.Render(product, templateID, progress, generator)
-	if err != nil {
-		slog.Error("email rendering failed", "product", product, "template", templateID, "error", err)
-		http.Error(w, `{"error":"failed to generate email"}`, http.StatusInternalServerError)
-		return
-	}
-
+func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(generateEmailResponse{
-		Outcome:  outcome,
-		Tags:     tags,
-		Template: rendered.Template,
-		Subject:  rendered.Subject,
-		Body:     rendered.Body,
-		Note:     note,
-	}); err != nil {
+	if err := json.NewEncoder(w).Encode(v); err != nil {
 		slog.Warn("writing response failed", "error", err)
 	}
 }
 
-// GenerateEmail handles GET /asgardeo/generate-email?company_id=...&user_id=...&email=...
+// GenerateEmail handles GET /generate-email?product=asgardeo|apim&company_id=...&user_id=...&email=...&first_email_date=...
 //
-// UPDATED (2026-10-05): now uses the same flow as Validate(). The email is
-// optional; if omitted, the account's real owner email
-// (company.metadata.account_owner_email) is used. The email is then
-// classified by the real classification API, replacing the old temporary
-// domain/category query params.
+// Milestone 03 (an extra output): runs milestones 01 and 02 first, then
+// drafts an email. No draft for Excluded prospects; Eligible and Monitored
+// both get one. The template is chosen from the prospect's progress, and
+// Claude only words the stage tip. With first_email_date, a follow-up
+// template is chosen from activity since that date.
 //
-// DECISION (2026-10-05): generation is skipped only for Excluded
-// prospects. Eligible and Monitored prospects both get a draft.
-//
-// UPDATED (2026-10-14): the email now comes from a fixed template chosen
-// by the prospect's onboarding progress (see email.Select). Claude only
-// writes the stage tip, where the template has one.
-//
-// UPDATED (2026-10-15): optional first_email_date=YYYY-MM-DD. When given,
-// a follow-up template is chosen instead, based on activity since that date.
-func GenerateEmail(client eventsClient, classifier classificationClient, generator email.Generator) http.HandlerFunc {
+// MERGED (2026-10-23): replaces /asgardeo/generate-email and
+// /apim/generate-email.
+func GenerateEmail(products Products, classifier classificationClient, generator email.Generator) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		companyID, errMsg := validateParam("company_id", r.URL.Query().Get("company_id"))
-		if errMsg != "" {
-			http.Error(w, `{"error":"invalid company_id"}`, http.StatusBadRequest)
+		req, ok := parseProspectRequest(w, r, products)
+		if !ok {
 			return
 		}
-		userID, errMsg := validateParam("user_id", r.URL.Query().Get("user_id"))
-		if errMsg != "" {
-			http.Error(w, `{"error":"invalid user_id"}`, http.StatusBadRequest)
-			return
-		}
-		if companyID == "" && userID == "" {
-			http.Error(w, `{"error":"at least one of company_id or user_id query parameters is required"}`, http.StatusBadRequest)
-			return
-		}
-
-		firstEmailDate, isFollowUp, errMsg := parseFirstEmailDate(r)
+		since, isFollowUp, errMsg := parseFirstEmailDate(r)
 		if errMsg != "" {
 			http.Error(w, errMsg, http.StatusBadRequest)
 			return
 		}
 
-		emailAddr, errMsg := validateEmailParam(r.URL.Query().Get("email"))
-		if errMsg != "" {
-			http.Error(w, `{"error":"invalid email"}`, http.StatusBadRequest)
+		a, ok := assessProspect(w, req, classifier)
+		if !ok {
 			return
 		}
-
-		criteria := moesif.FilterCriteria{
-			CompanyID: companyID,
-			UserID:    userID,
-			From:      "-30d",
-			To:        "now",
-		}
-
-		result, err := client.Search(criteria)
-		if err != nil {
-			slog.Error("moesif search failed", "error", err)
-			http.Error(w, `{"error":"failed to fetch activity data"}`, http.StatusBadGateway)
-			return
-		}
-
-		summary := moesif.Normalize(result.Result.Hits)
-
-		if emailAddr == "" {
-			emailAddr = summary.AccountOwnerEmail
-		}
-		if emailAddr == "" {
-			http.Error(w, `{"error":"email query parameter is required (and no account owner email was found for this company)"}`, http.StatusBadRequest)
-			return
-		}
-
-		classified, err := classifier.Classify(emailAddr)
-		if err != nil {
-			slog.Error("email classification failed", "error", err)
-			http.Error(w, `{"error":"failed to classify email"}`, http.StatusBadGateway)
-			return
-		}
-
-		ec := validation.EmailClassification{
-			Email:    emailAddr,
-			Domain:   classified.Domain,
-			Category: classified.Category,
-		}
-		validationResult := validation.Classify(ec, summary)
-
-		if validationResult.Outcome == validation.OutcomeExcluded {
-			w.Header().Set("Content-Type", "application/json")
-			if err := json.NewEncoder(w).Encode(generateEmailResponse{
-				Outcome: validationResult.Outcome,
-				Tags:    validationResult.Tags,
+		if a.result.Outcome == validation.OutcomeExcluded {
+			writeJSON(w, generateEmailResponse{
+				Product: req.productName,
+				Outcome: a.result.Outcome,
+				Tags:    a.result.Tags,
 				Note:    "email generation skipped for Excluded prospects",
-			}); err != nil {
-				slog.Warn("writing response failed", "error", err)
-			}
+			})
 			return
 		}
 
-		var templateID email.TemplateID
-		var progress email.Progress
-		if isFollowUp {
-			// Asgardeo activity since the first email = onboarding progress
-			// (its data has no events after onboarding).
-			since := moesif.Normalize(moesif.HitsSince(result.Result.Hits, firstEmailDate)).ProductActivity
-			templateID = email.SelectFollowUp(since.ApplicationCreated || since.HasCompletedOnboarding)
-			progress = email.AsgardeoProgress(since)
-		} else {
-			// Asgardeo has no events after onboarding, so HasActivity stays
-			// false: "skipped, did something" is API Platform only.
-			templateID = email.Select(email.ProductAsgardeo, email.Signals{
-				Completed: summary.ProductActivity.HasCompletedOnboarding,
-				Skipped:   summary.ProductActivity.OnboardingSkipped,
-			})
-			progress = email.AsgardeoProgress(summary.ProductActivity)
+		templateID, progress := a.act.draft(since, isFollowUp)
+		rendered, note, err := email.Render(req.source.emailProduct, templateID, progress, generator)
+		if err != nil {
+			slog.Error("email rendering failed", "product", req.productName, "template", templateID, "error", err)
+			http.Error(w, `{"error":"failed to generate email"}`, http.StatusInternalServerError)
+			return
 		}
-		writeGeneratedEmail(w, email.ProductAsgardeo, templateID, progress, validationResult.Outcome, validationResult.Tags, generator)
+		writeJSON(w, generateEmailResponse{
+			Product:  req.productName,
+			Outcome:  a.result.Outcome,
+			Tags:     a.result.Tags,
+			Template: rendered.Template,
+			Subject:  rendered.Subject,
+			Body:     rendered.Body,
+			Note:     note,
+		})
 	}
 }

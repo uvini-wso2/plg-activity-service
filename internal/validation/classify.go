@@ -6,30 +6,12 @@ import "github.com/uvini-wso2/plg-activity-service/internal/moesif"
 // activity to produce a three-way PLG CS outcome, per rules given by the
 // team (2026-09-11).
 //
-// Order matters: exclusion checks (disposable, WSO2 domain) run BEFORE
-// the corporate-eligibility check. This is deliberate — a @wso2.com email
-// would likely also be categorized "corporate" by the classification API,
-// so WSO2 must be excluded first or it would incorrectly qualify as
-// Eligible via the corporate rule.
+// Order matters: the email-only exclusion rules (ExcludeEarly: disposable,
+// WSO2 domain, provider_testing) run BEFORE the corporate-eligibility
+// check, so a @wso2.com email (also "corporate") is excluded, not Eligible.
 func Classify(ec EmailClassification, summary moesif.Summary) Result {
-	// Disposable emails are excluded unconditionally, regardless of product
-	// activity — even a disposable-email account with lots of real
-	// engagement isn't a genuine, reachable customer, so there's no
-	// meaningful-activity check here at all (confirmed with team,
-	// 2026-09-11).
-	if ec.Category == CategoryDisposable {
-		return Result{Outcome: OutcomeExcluded, Tags: []string{TagDisposableDomain}}
-	}
-
-	if IsWSO2Domain(ec.Domain) {
-		return Result{Outcome: OutcomeExcluded, Tags: []string{TagWSO2Domain}}
-	}
-
-	//provider_testing (e.g. test@gmail.com, role-based/testing mailboxes)
-	// is confirmed invalid — excluded outright, not checked for meaningful
-	// activity like personal email (confirmed with team, 2026-09-13).
-	if ec.Category == CategoryProviderTesting {
-		return Result{Outcome: OutcomeExcluded, Tags: []string{TagInvalidEmail}}
+	if r, excluded := ExcludeEarly(ec); excluded {
+		return r
 	}
 
 	if ec.Category == CategoryCorporate {
@@ -37,8 +19,7 @@ func Classify(ec EmailClassification, summary moesif.Summary) Result {
 		return Result{Outcome: OutcomeEligible, Tags: []string{TagCorporateDomain}}
 	}
 
-	// Generic/free email (personal, or provider_testing treated the same
-	// way per team decision 2026-09-11) qualifies as Eligible only with
+	// A personal (free-provider) email qualifies as Eligible only with
 	// meaningful product activity.
 	if ec.Category == CategoryPersonal && hasMeaningfulActivity(summary) {
 		return Result{Outcome: OutcomeEligible, Tags: []string{TagMeaningfulProductActivity}}
@@ -54,9 +35,8 @@ func Classify(ec EmailClassification, summary moesif.Summary) Result {
 //
 // Two situations both count, since both give CS a concrete talking point:
 //   - ApplicationCreated: they completed onboarding and built something
-//     ("saw you set up your app!")
-//   - HasSkippedOnboarding: they engaged with onboarding but stopped at an
-//     identifiable point ("saw you paused at <step>, need a hand?")
+//   - SkippedStepNumber set: they engaged with onboarding but stopped at an
+//     identifiable point
 //
 // PROPOSAL, NOT YET CONFIRMED (2026-09-11) — this definition was not given
 // explicitly by the team; it's our best interpretation using currently

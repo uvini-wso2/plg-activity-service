@@ -19,32 +19,26 @@ func main() {
 	// Load .env if present — silently ignored if it doesn't exist.
 	_ = godotenv.Load()
 
-	apiKey := os.Getenv("ASGARDEO_MOESIF_API_KEY")
-	baseURL := os.Getenv("MOESIF_BASE_URL")
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8081"
 	}
 
-	client := moesif.NewClient(moesif.Config{
-		APIKey:  apiKey,
-		BaseURL: baseURL,
+	// One Moesif client per product, each with its own key.
+	asgardeoClient := moesif.NewClient(moesif.Config{
+		APIKey:  os.Getenv("ASGARDEO_MOESIF_API_KEY"),
+		BaseURL: os.Getenv("MOESIF_BASE_URL"),
+	})
+	apimClient := apim.NewClient(apim.Config{
+		APIKey:  os.Getenv("APIM_MOESIF_API_KEY"),
+		BaseURL: os.Getenv("MOESIF_BASE_URL"),
 	})
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", healthHandler)
 	classifier := classification.NewClient(classification.Config{
 		BaseURL:    os.Getenv("CLASSIFICATION_API_BASE_URL"),
 		AuthHeader: os.Getenv("CLASSIFICATION_API_AUTH_HEADER"),
 		AuthValue:  os.Getenv("CLASSIFICATION_API_AUTH_VALUE"),
 	})
-	mux.HandleFunc("GET /asgardeo/validate", handler.Validate(client, classifier))
-
-	apimClient := apim.NewClient(apim.Config{
-		APIKey:  os.Getenv("APIM_MOESIF_API_KEY"),
-		BaseURL: os.Getenv("MOESIF_BASE_URL"),
-	})
-	mux.HandleFunc("GET /apim/validate", handler.APIMValidate(apimClient, classifier))
 
 	// The model can be set in Choreo (ANTHROPIC_MODEL) without a code
 	// change; the default is used when it is not set.
@@ -56,22 +50,31 @@ func main() {
 		APIKey: os.Getenv("ANTHROPIC_API_KEY"),
 		Model:  anthropicModel,
 	})
-	mux.HandleFunc("GET /asgardeo/generate-email", handler.GenerateEmail(client, classifier, emailGenerator))
-	mux.HandleFunc("GET /apim/generate-email", handler.APIMGenerateEmail(apimClient, classifier, emailGenerator))
 
-	// Raw activity endpoints (/asgardeo/events, /apim/events) are
-	// internal-only per team direction (2026-09-16): only
-	// /asgardeo/validate, /apim/validate, and /generate-email should be
-	// publicly exposed (confirmed 2026-09-29, now that APIM exists too —
-	// /validate was renamed to /asgardeo/validate for consistency with
-	// /apim/validate). Kept available locally for testing/debugging via
-	// ENABLE_RAW_ACTIVITY_ROUTES=true in .env — omit it (or set to
-	// anything else) on any real deployment to keep them off.
+	// One route per job; the `product` query parameter picks the Moesif
+	// key and the product's activity rules (team decision 2026-10-23).
+	// To add a product, add its source here.
+	products := handler.Products{
+		"asgardeo": handler.AsgardeoSource(asgardeoClient),
+		"apim":     handler.APIMSource(apimClient),
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", healthHandler)
+	// Milestones 01 (classify) and 02 (validate).
+	mux.HandleFunc("GET /validate", handler.Validate(products, classifier))
+	// Milestone 03 (extra output): draft an outreach email.
+	mux.HandleFunc("GET /generate-email", handler.GenerateEmail(products, classifier, emailGenerator))
+
+	// Raw activity routes are for local debugging only and are never
+	// exposed: they are not in openapi.yaml, and they are registered only
+	// when ENABLE_RAW_ACTIVITY_ROUTES=true (never set in deployments).
 	if os.Getenv("ENABLE_RAW_ACTIVITY_ROUTES") == "true" {
-		mux.HandleFunc("GET /asgardeo/events", handler.Events(client))
+		mux.HandleFunc("GET /asgardeo/events", handler.Events(asgardeoClient))
 		mux.HandleFunc("GET /apim/events", handler.APIMEvents(apimClient))
 		slog.Info("raw activity routes enabled (local/testing only)")
 	}
+
 	// Timeouts protect against slow or stuck clients holding connections
 	// open (gosec G114, threat model 2026-10-22). WriteTimeout is long
 	// because a draft can wait on several Moesif pages and Claude.
