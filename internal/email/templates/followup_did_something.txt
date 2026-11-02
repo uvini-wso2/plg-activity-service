@@ -1,7 +1,11 @@
 Subject: Follow-up on your {{product_name}} progress
 
+Hi there,
+
 I am following up on my previous email in case it is helpful.
 
 {{stage_tip}}
 
 If any questions come up along the way, please reply to this email and I will be glad to assist.
+
+Best regards,

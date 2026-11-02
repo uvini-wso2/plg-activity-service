@@ -1,9 +1,11 @@
 Subject: Follow-up regarding your {{product_name}} setup
 
+Hi there,
+
 I am following up on my previous email regarding your {{product_name}} setup.
 
 If you are evaluating {{product_name}}, or something is slowing your progress, I would be happy to help.
 
 Please reply with a short note on what you are looking to set up, and I will point you to the most relevant resources.
 
-
+Best regards,

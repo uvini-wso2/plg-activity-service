@@ -72,9 +72,11 @@ func TestRender_DidNothing_Asgardeo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "I wanted to follow up on your recent sign-up for Asgardeo and see how your setup is progressing.\n\n" +
+	want := "Hi there,\n\n" +
+		"I wanted to follow up on your recent sign-up for Asgardeo and see how your setup is progressing.\n\n" +
 		"If you are currently configuring the platform or testing an integration, I can assist with the technical aspects, including authentication flows, application configuration, identity providers, APIs, or any requirements specific to your use case.\n\n" +
-		"If you have any questions or encounter anything unexpected, please reply to this email with the details and I will be happy to help."
+		"If you have any questions or encounter anything unexpected, please reply to this email with the details and I will be happy to help.\n\n" +
+		"Best regards,"
 	if out.Body != want {
 		t.Errorf("body mismatch:\n got: %q\nwant: %q", out.Body, want)
 	}

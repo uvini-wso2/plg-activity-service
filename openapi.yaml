@@ -90,7 +90,7 @@ paths:
                       - apim
                   activity:
                     type: object
-                    description: "productActivity, firstSeen, country, eventsFound and more; fields differ by product."
+                    description: "productActivity, firstSeen, country, eventsFound (user-triggered actions only) and more; fields differ by product."
                     additionalProperties: true
         "400":
           description: "Missing or unknown product, missing company_id, or an invalid parameter"
@@ -231,32 +231,26 @@ components:
     GeneratedEmail:
       type: object
       required:
-        - product
         - emailClassification
       properties:
-        product:
-          type: string
-          enum:
-            - asgardeo
-            - apim
         emailClassification:
           type: string
-          description: "The email category, a required CSM PLG portal field. Test and invalid addresses count as disposable; unknown means the classifier could not decide. Always returned, even for Excluded prospects."
+          description: "The email category, as the CSM PLG portal labels it. Test and invalid addresses count as Disposable."
           enum:
-            - corporate
-            - personal
-            - disposable
-            - unknown
+            - Corporate
+            - Personal
+            - Disposable
+            - Unknown
         template:
           type: string
-          description: "Which template was chosen. Absent for Excluded prospects."
+          description: "Which template was chosen, in plain words. Absent for Excluded prospects."
           enum:
-            - completed
-            - skipped_did_something
-            - skipped_did_nothing
-            - did_nothing
-            - followup_did_something
-            - followup_did_nothing
+            - Setup completed
+            - Skipped setup, built later
+            - Skipped setup, no activity
+            - No activity
+            - Follow-up, new activity
+            - Follow-up, no new activity
         subject:
           type: string
           example: "Checking in on your WSO2 API Platform setup"
@@ -265,7 +259,7 @@ components:
           description: "The draft email body. Absent for Excluded prospects."
         note:
           type: string
-          description: "Explains anything left out, e.g. the stage tip written without Claude, or why no draft was generated."
+          description: "Explains anything left out, e.g. the next-step message written without Claude, or why no draft was generated."
     Error:
       type: object
       properties:

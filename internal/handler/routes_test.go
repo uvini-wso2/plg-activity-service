@@ -247,10 +247,13 @@ func TestGenerateEmail_ExcludedSkipsMoesifAndDraft(t *testing.T) {
 func TestGenerateEmail_FirstEmailDraft(t *testing.T) {
 	f := newRouteFixture(classification.CategoryCorporate, "acme.com")
 	rec, body := f.generate(t, "product=asgardeo&company_id=c1&email=jane@acme.com")
-	if rec.Code != http.StatusOK || body["product"] != "asgardeo" {
+	if rec.Code != http.StatusOK {
 		t.Fatalf("got %d %v", rec.Code, body)
 	}
-	if body["template"] != "did_nothing" || body["subject"] == "" || body["body"] == "" {
+	if _, present := body["product"]; present {
+		t.Error("product was removed from /generate-email (2026-11-02)")
+	}
+	if body["template"] != "No activity" || body["subject"] == "" || body["body"] == "" {
 		t.Errorf("expected a did_nothing draft for an account with no activity, got %v", body)
 	}
 }
@@ -259,8 +262,8 @@ func TestGenerateEmail_FollowUpUsesActivitySinceFirstEmail(t *testing.T) {
 	cases := []struct {
 		name, eventTime, want string
 	}{
-		{"activity after the first email", "2026-10-12T05:00:00.000", "followup_did_something"},
-		{"activity only before the first email", "2026-10-05T05:00:00.000", "followup_did_nothing"},
+		{"activity after the first email", "2026-10-12T05:00:00.000", "Follow-up, new activity"},
+		{"activity only before the first email", "2026-10-05T05:00:00.000", "Follow-up, no new activity"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -336,7 +339,7 @@ func TestGenerateEmail_FollowUpSeesActivityAfterTheWindow(t *testing.T) {
 		{Source: apim.RawSource{ActionName: apim.ActionNameComponentDeployed, Request: apim.RawRequest{Time: "2026-10-12T05:00:00.000"}}},
 	}, Total: 2}}
 	_, body := f.generate(t, "product=apim&company_id=c1&email=jane@acme.com&first_email_date=2026-10-10")
-	if body["template"] != "followup_did_something" {
+	if body["template"] != "Follow-up, new activity" {
 		t.Errorf("follow-up should see activity after the onboarding window, got %v", body["template"])
 	}
 }

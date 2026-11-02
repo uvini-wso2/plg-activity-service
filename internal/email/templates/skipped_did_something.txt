@@ -1,5 +1,7 @@
 Subject: Assistance with your WSO2 API Platform trial
 
+Hi there,
+
 I hope your work with {{product_name}} is progressing well.
 
 {{stage_tip}}
@@ -7,3 +9,5 @@ I hope your work with {{product_name}} is progressing well.
 I can also help with the technical aspects of {{help_topics}}.
 
 If it would be helpful to review your requirements and use case together, please let me know a convenient time tomorrow and I will arrange a short call.
+
+Best regards,

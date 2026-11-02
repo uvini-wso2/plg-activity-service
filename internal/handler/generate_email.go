@@ -13,18 +13,38 @@ import (
 
 // generateEmailResponse is the /generate-email response, the same shape
 // whether a draft was generated or skipped. "template" names the chosen
-// outreach template; "note" explains anything left out (e.g. the next-step
-// message written without Claude) or why no draft was generated.
+// outreach template in plain words; "note" explains anything left out (e.g.
+// the next-step message written without Claude) or why no draft was
+// generated.
 //
-// REMOVED (2026-11-02, mentor decision): outcome and tags, which are
-// validated by /validate; this endpoint only returns the draft.
+// REMOVED (2026-11-02, mentor decisions): outcome and tags (validated by
+// /validate) and product (the caller already sent it).
 type generateEmailResponse struct {
-	Product             string           `json:"product"`
-	EmailClassification string           `json:"emailClassification"`
-	Template            email.TemplateID `json:"template,omitempty"`
-	Subject             string           `json:"subject,omitempty"`
-	Body                string           `json:"body,omitempty"`
-	Note                string           `json:"note,omitempty"`
+	EmailClassification string `json:"emailClassification"`
+	Template            string `json:"template,omitempty"`
+	Subject             string `json:"subject,omitempty"`
+	Body                string `json:"body,omitempty"`
+	Note                string `json:"note,omitempty"`
+}
+
+// templateName is the plain-words name of an outreach template, returned
+// as "template" instead of its internal ID (2026-11-02).
+func templateName(id email.TemplateID) string {
+	switch id {
+	case email.TemplateCompleted:
+		return "Setup completed"
+	case email.TemplateSkippedDidSomething:
+		return "Skipped setup, built later"
+	case email.TemplateSkippedDidNothing:
+		return "Skipped setup, no activity"
+	case email.TemplateDidNothing:
+		return "No activity"
+	case email.TemplateFollowUpDidSomething:
+		return "Follow-up, new activity"
+	case email.TemplateFollowUpDidNothing:
+		return "Follow-up, no new activity"
+	}
+	return string(id)
 }
 
 // firstEmailDateLocation: first_email_date is a calendar date as the CS team in
@@ -94,8 +114,7 @@ func GenerateEmail(products Products, classifier classificationClient, generator
 		}
 		if a.result.Outcome == validation.OutcomeExcluded {
 			writeJSON(w, generateEmailResponse{
-				Product:             req.productName,
-				EmailClassification: a.category,
+				EmailClassification: validation.PortalCategoryLabel(a.category),
 				Note:                "email generation skipped for Excluded prospects",
 			})
 			return
@@ -109,9 +128,8 @@ func GenerateEmail(products Products, classifier classificationClient, generator
 			return
 		}
 		writeJSON(w, generateEmailResponse{
-			Product:             req.productName,
-			EmailClassification: a.category,
-			Template:            rendered.Template,
+			EmailClassification: validation.PortalCategoryLabel(a.category),
+			Template:            templateName(rendered.Template),
 			Subject:             rendered.Subject,
 			Body:                rendered.Body,
 			Note:                note,

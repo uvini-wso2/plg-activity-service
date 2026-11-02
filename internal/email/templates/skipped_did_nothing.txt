@@ -1,9 +1,15 @@
 Subject: Support with configuring {{product_name}}
 
+Hi there,
+
 I hope you are getting started smoothly with {{product_name}}.
 
-If you would like to go through the {{quick_start_name}}, I would be happy to walk you through it and help you get your first setup working. {{resume_hint}}
+If you would like to go through the {{quick_start_name}}, I would be happy to walk you through it and help you get your first setup working.
+
+{{resume_hint}}
 
 I can also guide you through a setup tailored to your use case, including {{help_topics}}.
 
 Please reply with a brief description of what you are looking to achieve, and I will point you to the most relevant next steps.
+
+Best regards,

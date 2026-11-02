@@ -96,7 +96,7 @@ func AsgardeoSource(client eventsClient, window time.Duration) ProductSource {
 				summary: struct {
 					moesif.Summary
 					EventsFound int `json:"eventsFound"`
-				}{summary, len(onboarding)},
+				}{summary, moesif.CountUserActions(onboarding)},
 				portalFields: moesif.PortalFields(onboarding),
 				classify: func(ec validation.EmailClassification) validation.Result {
 					return validation.Classify(ec, summary)
@@ -138,7 +138,8 @@ func APIMSource(client apimClient, window time.Duration) ProductSource {
 			// Validation, portal fields and first emails use only the
 			// onboarding window.
 			onboarding := apim.HitsInOnboardingWindow(hits, window)
-			summary := apim.Normalize(onboarding, len(onboarding))
+			// eventsFound counts only user-triggered actions (2026-11-02).
+			summary := apim.Normalize(onboarding, apim.CountUserActions(onboarding))
 			return &activity{
 				organizationName: summary.OrganizationName,
 				firstSeen:        summary.FirstSeen,

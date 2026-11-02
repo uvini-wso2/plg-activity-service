@@ -1,7 +1,11 @@
 Subject: Recommended next steps for your {{product_name}} setup
 
+Hi there,
+
 I hope your experience with {{product_name}} has been going well so far.
 
 {{stage_tip}}
 
 If you have any questions, please reply to this email and I will be happy to assist.
+
+Best regards,

@@ -66,7 +66,7 @@ func fixedStageTip(p Progress) string {
 func stageTip(id TemplateID, fill FillIns, progress Progress, gen Generator) (string, string) {
 	fallback := fixedStageTip(progress)
 	if gen == nil {
-		return fallback, "stage tip written without Claude: no generator configured"
+		return fallback, "next-step message written without Claude: no generator configured"
 	}
 	tip, err := gen.Generate(Prompt{
 		Template:   id,
@@ -82,17 +82,17 @@ func stageTip(id TemplateID, fill FillIns, progress Progress, gen Generator) (st
 		// caller (threat model, 2026-10-20).
 		slog.Warn("stage tip generation failed; using the fixed sentence", "template", id, "error", err)
 		if errors.Is(err, ErrNoAPIKey) {
-			return fallback, "stage tip written without Claude: ANTHROPIC_API_KEY is not configured"
+			return fallback, "next-step message written without Claude: ANTHROPIC_API_KEY is not configured"
 		}
-		return fallback, "stage tip written without Claude: generation is currently unavailable"
+		return fallback, "next-step message written without Claude: generation is currently unavailable"
 	}
 	tip = cleanTip(tip)
 	if tip == "" {
-		return fallback, "stage tip written without Claude: empty response"
+		return fallback, "next-step message written without Claude: empty response"
 	}
 	if phrase, bad := breaksToneRule(tip); bad {
 		slog.Warn("Claude's stage tip used surveillance wording; using the fixed sentence", "template", id, "phrase", phrase)
-		return fallback, "stage tip written without Claude: the generated tip used wording like \"" + phrase + "\""
+		return fallback, "next-step message written without Claude: the generated tip used wording like \"" + phrase + "\""
 	}
 	return tip, ""
 }
