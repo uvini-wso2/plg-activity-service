@@ -21,9 +21,10 @@ const ActionNameOnboardingStarted = "Onboarding-Started"
 //     pressed), Dropped Off (completed a step, left without skipping),
 //     Unknown.
 //   - Activity level, first match wins: Moderate (completed), Unknown
-//     (skipped on the first step), Low (started and left), None (no
-//     onboarding activity). No High for now: Asgardeo has no events after
-//     onboarding (agreed).
+//     (no events, or the onboarding was skipped at ANY step: Asgardeo has
+//     no events after onboarding, so a skip leaves nothing to judge;
+//     mentor decision 2026-10-29), Low (started and left without
+//     skipping), None (no onboarding activity). No High for now.
 //   - Exit point: "Completed", "Skipped" for a first-step skip, otherwise the
 //     step name where they skipped or the last step they completed.
 //   - Completion time: first onboarding event to Onboarding-Completed.
@@ -106,9 +107,9 @@ func PortalFields(hits []RawHit) portal.Fields {
 	switch {
 	case completed:
 		f.InitialActivityLevel = portal.ActivityModerate
-	case skippedFirstStep:
+	case skipped:
 		f.InitialActivityLevel = portal.ActivityUnknown
-	case started || skipped:
+	case started:
 		f.InitialActivityLevel = portal.ActivityLow
 	default:
 		f.InitialActivityLevel = portal.ActivityNone

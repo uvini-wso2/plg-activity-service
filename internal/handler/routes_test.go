@@ -126,7 +126,8 @@ func TestValidate_ExcludedByEmailSkipsMoesif(t *testing.T) {
 	}{
 		{"disposable", classification.CategoryDisposable, "temp.io", "Disposable Domain"},
 		{"wso2", classification.CategoryCorporate, "wso2.com", "WSO2 Domain"},
-		{"provider testing", "provider_testing", "gmail.com", "Invalid Email"},
+		{"test address counts as disposable", "provider_testing", "gmail.com", "Disposable Domain"},
+		{"invalid address counts as disposable", "invalid", "bad", "Disposable Domain"},
 	}
 	for _, c := range cases {
 		for _, product := range []string{"asgardeo", "apim"} {
@@ -146,6 +147,13 @@ func TestValidate_ExcludedByEmailSkipsMoesif(t *testing.T) {
 				if _, present := body["portalFields"]; present {
 					t.Error("no portalFields expected when Moesif was not called")
 				}
+				want := "disposable"
+				if c.tag == "WSO2 Domain" {
+					want = "corporate"
+				}
+				if body["emailClassification"] != want {
+					t.Errorf("emailClassification = %v, want %s (always returned)", body["emailClassification"], want)
+				}
 			})
 		}
 	}
@@ -157,6 +165,9 @@ func TestValidate_CorporateReadsActivity(t *testing.T) {
 	rec, body := f.validate(t, "product=apim&company_id=c1&email=jane@acme.com")
 	if rec.Code != http.StatusOK || body["outcome"] != "PLG CS Eligible" || body["product"] != "apim" {
 		t.Fatalf("got %d %v", rec.Code, body)
+	}
+	if body["emailClassification"] != "corporate" {
+		t.Errorf("emailClassification = %v, want corporate", body["emailClassification"])
 	}
 	if f.apimClient.calls != 1 || f.classifier.calls != 1 {
 		t.Errorf("expected one Moesif call and one classification (moesif=%d, classify=%d)", f.apimClient.calls, f.classifier.calls)
@@ -170,14 +181,22 @@ func TestValidate_CorporateReadsActivity(t *testing.T) {
 	}
 }
 
-func TestValidate_NoEmailGivenOrFound(t *testing.T) {
-	f := newRouteFixture(classification.CategoryCorporate, "acme.com")
-	rec, _ := f.validate(t, "product=asgardeo&company_id=c1")
-	if rec.Code != http.StatusBadRequest {
-		t.Errorf("expected 400, got %d", rec.Code)
-	}
-	if f.asg.calls != 1 || f.classifier.calls != 0 {
-		t.Errorf("expected a Moesif lookup to find the email and no classification (moesif=%d, classify=%d)", f.asg.calls, f.classifier.calls)
+// product, company_id and email are all required (mentor decision,
+// 2026-10-26); a missing one returns 400 before any upstream call.
+func TestValidate_RequiredParams(t *testing.T) {
+	for _, q := range []string{
+		"product=apim&email=jane@acme.com",
+		"product=apim&company_id=c1",
+		"product=apim&user_id=u1&email=jane@acme.com",
+	} {
+		f := newRouteFixture(classification.CategoryCorporate, "acme.com")
+		rec, _ := f.validate(t, q)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: expected 400, got %d", q, rec.Code)
+		}
+		if f.moesifCalls() != 0 || f.classifier.calls != 0 {
+			t.Errorf("%s: no upstream call expected", q)
+		}
 	}
 }
 
@@ -248,7 +267,7 @@ func TestGenerateEmail_FollowUpUsesActivitySinceFirstEmail(t *testing.T) {
 func TestGenerateEmail_BadFirstEmailDate(t *testing.T) {
 	for _, date := range []string{"10-10-2026", "2026-13-01", "2999-01-01"} {
 		f := newRouteFixture(classification.CategoryCorporate, "acme.com")
-		rec, _ := f.generate(t, "product=apim&company_id=c1&first_email_date="+date)
+		rec, _ := f.generate(t, "product=apim&company_id=c1&email=jane@acme.com&first_email_date="+date)
 		if rec.Code != http.StatusBadRequest {
 			t.Errorf("first_email_date=%s: expected 400, got %d", date, rec.Code)
 		}
@@ -306,5 +325,18 @@ func TestGenerateEmail_FollowUpSeesActivityAfterTheWindow(t *testing.T) {
 	_, body := f.generate(t, "product=apim&company_id=c1&email=jane@acme.com&first_email_date=2026-10-10")
 	if body["template"] != "followup_did_something" {
 		t.Errorf("follow-up should see activity after the onboarding window, got %v", body["template"])
+	}
+}
+
+// An unknown classification is not excluded: activity decides (Monitored
+// here, with no meaningful activity), and it is returned as "unknown".
+func TestValidate_UnknownEmailIsMonitored(t *testing.T) {
+	f := newRouteFixture("unknown", "odd.io")
+	_, body := f.validate(t, "product=apim&company_id=c1&email=x@odd.io")
+	if body["outcome"] != "PLG CS Monitored" || body["emailClassification"] != "unknown" {
+		t.Errorf("got outcome=%v emailClassification=%v, want Monitored / unknown", body["outcome"], body["emailClassification"])
+	}
+	if f.apimClient.calls != 1 {
+		t.Error("an unknown email should still be looked up in Moesif")
 	}
 }

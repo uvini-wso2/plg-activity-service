@@ -16,13 +16,14 @@ import (
 // outreach template; "note" explains anything left out (e.g. the stage tip
 // written without Claude) or why generation was skipped.
 type generateEmailResponse struct {
-	Product  string             `json:"product"`
-	Outcome  validation.Outcome `json:"outcome"`
-	Tags     []string           `json:"tags"`
-	Template email.TemplateID   `json:"template,omitempty"`
-	Subject  string             `json:"subject,omitempty"`
-	Body     string             `json:"body,omitempty"`
-	Note     string             `json:"note,omitempty"`
+	Product             string             `json:"product"`
+	Outcome             validation.Outcome `json:"outcome"`
+	Tags                []string           `json:"tags"`
+	EmailClassification string             `json:"emailClassification"`
+	Template            email.TemplateID   `json:"template,omitempty"`
+	Subject             string             `json:"subject,omitempty"`
+	Body                string             `json:"body,omitempty"`
+	Note                string             `json:"note,omitempty"`
 }
 
 // firstEmailDateLocation: first_email_date is a calendar date as the CS team in
@@ -61,7 +62,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 	}
 }
 
-// GenerateEmail handles GET /generate-email?product=asgardeo|apim&company_id=...&user_id=...&email=...&first_email_date=...
+// GenerateEmail handles GET /generate-email?product=asgardeo|apim&company_id=...&email=...&first_email_date=...
 //
 // Milestone 03 (an extra output): runs milestones 01 and 02 first, then
 // drafts an email. No draft for Excluded prospects; Eligible and Monitored
@@ -89,10 +90,11 @@ func GenerateEmail(products Products, classifier classificationClient, generator
 		}
 		if a.result.Outcome == validation.OutcomeExcluded {
 			writeJSON(w, generateEmailResponse{
-				Product: req.productName,
-				Outcome: a.result.Outcome,
-				Tags:    a.result.Tags,
-				Note:    "email generation skipped for Excluded prospects",
+				Product:             req.productName,
+				Outcome:             a.result.Outcome,
+				Tags:                a.result.Tags,
+				EmailClassification: a.category,
+				Note:                "email generation skipped for Excluded prospects",
 			})
 			return
 		}
@@ -105,13 +107,14 @@ func GenerateEmail(products Products, classifier classificationClient, generator
 			return
 		}
 		writeJSON(w, generateEmailResponse{
-			Product:  req.productName,
-			Outcome:  a.result.Outcome,
-			Tags:     a.result.Tags,
-			Template: rendered.Template,
-			Subject:  rendered.Subject,
-			Body:     rendered.Body,
-			Note:     note,
+			Product:             req.productName,
+			Outcome:             a.result.Outcome,
+			Tags:                a.result.Tags,
+			EmailClassification: a.category,
+			Template:            rendered.Template,
+			Subject:             rendered.Subject,
+			Body:                rendered.Body,
+			Note:                note,
 		})
 	}
 }

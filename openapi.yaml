@@ -8,11 +8,10 @@ paths:
     get:
       operationId: validateProspect
       summary: Classify a prospect's email, validate their product activity and fill the portal fields
-      description: "Milestones 01 and 02. If an email is given, it is classified first; disposable, WSO2 and provider_testing emails are Excluded without a Moesif lookup. Otherwise the user's activity in their first days after sign-up (the onboarding window, 3 days by default) is read from Moesif and the outcome is Eligible or Monitored. If no email is given, it is found from the activity data."
+      description: "Milestones 01 and 02. The email is classified first; disposable (including test and invalid addresses) and WSO2 emails are Excluded without a Moesif lookup. Otherwise the company's activity in its first days after sign-up (the onboarding window, 3 days by default) is read from Moesif and the outcome is Eligible or Monitored. product, company_id and email are all required."
       parameters:
         - $ref: "#/components/parameters/Product"
         - $ref: "#/components/parameters/CompanyId"
-        - $ref: "#/components/parameters/UserId"
         - $ref: "#/components/parameters/Email"
       responses:
         "200":
@@ -22,7 +21,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ValidationResult"
         "400":
-          description: "Missing or unknown product, invalid parameter, no company_id or user_id, or no email could be found"
+          description: "Missing or unknown product, missing company_id or email, or an invalid parameter"
           content:
             application/json:
               schema:
@@ -37,11 +36,10 @@ paths:
     get:
       operationId: generateEmail
       summary: Draft an outreach email for a prospect
-      description: "Milestone 03, an extra output. Runs the same classification and validation as /validate, then picks a template from the prospect's progress and returns a draft. Nothing is sent. Without first_email_date the draft is a first email; with it, a follow-up based on all activity since that date. First emails use the onboarding window (the first days after sign-up). No draft for Excluded prospects."
+      description: "Milestone 03, an extra output. Runs the same classification and validation as /validate, then picks a template from the prospect's progress and returns a draft. Nothing is sent. Without first_email_date the draft is a first email; with it, a follow-up: the template depends on activity since that date, and the next-step message uses the full history from sign-up to today. First emails use the onboarding window (the first days after sign-up). No draft for Excluded prospects."
       parameters:
         - $ref: "#/components/parameters/Product"
         - $ref: "#/components/parameters/CompanyId"
-        - $ref: "#/components/parameters/UserId"
         - $ref: "#/components/parameters/Email"
         - $ref: "#/components/parameters/FirstEmailDate"
       responses:
@@ -52,7 +50,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/GeneratedEmail"
         "400":
-          description: "Missing or unknown product, invalid parameter or date, no company_id or user_id, or no email could be found"
+          description: "Missing or unknown product, missing company_id or email, or an invalid parameter or date"
           content:
             application/json:
               schema:
@@ -77,7 +75,6 @@ paths:
       parameters:
         - $ref: "#/components/parameters/Product"
         - $ref: "#/components/parameters/CompanyId"
-        - $ref: "#/components/parameters/UserId"
       responses:
         "200":
           description: "Activity list"
@@ -96,7 +93,7 @@ paths:
                     description: "productActivity, firstSeen, lastActivity, eventsFound and more; fields differ by product."
                     additionalProperties: true
         "400":
-          description: "Missing or unknown product, invalid parameter, or no company_id or user_id"
+          description: "Missing or unknown product, missing company_id, or an invalid parameter"
           content:
             application/json:
               schema:
@@ -137,22 +134,15 @@ components:
     CompanyId:
       name: company_id
       in: query
-      required: false
-      description: "Moesif company identifier. At least one of company_id or user_id is required."
-      schema:
-        type: string
-    UserId:
-      name: user_id
-      in: query
-      required: false
-      description: "Moesif user identifier. Not always a UUID."
+      required: true
+      description: "Moesif company (organisation) identifier."
       schema:
         type: string
     Email:
       name: email
       in: query
-      required: false
-      description: "Recommended. When given, it is classified first, so excluded emails skip the Moesif lookup. If omitted, the service finds an email from the activity data."
+      required: true
+      description: "The user's email, sent by the portal with the company ID. It is classified first, so excluded emails skip the Moesif lookup."
       schema:
         type: string
     FirstEmailDate:
@@ -171,6 +161,7 @@ components:
         - product
         - outcome
         - tags
+        - emailClassification
       properties:
         product:
           type: string
@@ -193,6 +184,14 @@ components:
           type: string
         domain:
           type: string
+        emailClassification:
+          type: string
+          description: "The email category, a required CSM PLG portal field. Test and invalid addresses count as disposable; unknown means the classifier could not decide. Always returned, even for Excluded prospects."
+          enum:
+            - corporate
+            - personal
+            - disposable
+            - unknown
         organizationName:
           type: string
         firstSeen:
@@ -238,6 +237,7 @@ components:
         - product
         - outcome
         - tags
+        - emailClassification
       properties:
         product:
           type: string
@@ -254,6 +254,14 @@ components:
           type: array
           items:
             type: string
+        emailClassification:
+          type: string
+          description: "The email category, a required CSM PLG portal field. Test and invalid addresses count as disposable; unknown means the classifier could not decide. Always returned, even for Excluded prospects."
+          enum:
+            - corporate
+            - personal
+            - disposable
+            - unknown
         template:
           type: string
           description: "Which template was chosen. Absent for Excluded prospects."

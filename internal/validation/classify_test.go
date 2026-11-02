@@ -103,7 +103,7 @@ func TestClassify_ProviderTestingExcluded(t *testing.T) {
 	if result.Outcome != OutcomeExcluded {
 		t.Errorf("expected Excluded (provider_testing is invalid, regardless of activity), got %s", result.Outcome)
 	}
-	if len(result.Tags) != 1 || result.Tags[0] != TagInvalidEmail {
-		t.Errorf("expected tags [%s], got %v", TagInvalidEmail, result.Tags)
+	if len(result.Tags) != 1 || result.Tags[0] != TagDisposableDomain {
+		t.Errorf("expected tags [%s], got %v", TagDisposableDomain, result.Tags)
 	}
 }

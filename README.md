@@ -2,7 +2,7 @@
 
 The PLG CS team checks every new sign-up by hand: they classify the user's email and look up their product activity in Moesif to decide whether to reach out. This Go service automates that, in three milestones:
 
-1. **Classify** the email through the PLG email classification API. Disposable, WSO2 and provider-testing emails are excluded straight away.
+1. **Classify** the email through the PLG email classification API. Disposable (including test and invalid addresses) and WSO2 emails are excluded straight away.
 2. **Validate** product activity: read what the user did in their first days after sign-up (registration, quick start, onboarding) and decide whether they are **Eligible** or **Monitored**.
 3. **Generate** a draft outreach email (an extra output) for a CS engineer to review and send.
 
@@ -42,26 +42,36 @@ curl "http://localhost:8081/activity?product=apim&company_id=<id>"
 | Param | Required | Notes |
 |---|---|---|
 | `product` | Yes | `asgardeo` or `apim`. Selects the Moesif key and the product's activity rules |
-| `company_id` / `user_id` | At least one | Moesif identifiers |
-| `email` | Recommended (not used by `/activity`) | Classified first, so excluded emails skip Moesif. If omitted, it is found from the activity data (Asgardeo: account owner; API Platform: earliest-seen user) |
-| `first_email_date` | `generate-email` only | `YYYY-MM-DD`. Turns the draft into a follow-up based on activity since that date |
+| `company_id` | Yes | Moesif company (organisation) identifier |
+| `email` | Yes (not used by `/activity`) | Sent by the portal with the company ID, since cloud products do not store it. Classified first, so excluded emails skip Moesif |
+| `first_email_date` | `generate-email` only | `YYYY-MM-DD`. Turns the draft into a follow-up |
 
 ### Which activity is used
 
-The team is interested in what users do when they register, so validation, the portal fields and first emails use only the **onboarding window**: the first `ONBOARDING_WINDOW_DAYS` days (default 3) after the user's first event (their sign-up). Moesif is still searched over the last 30 days, to find the sign-up and for follow-ups: a **follow-up** email looks at all activity since `first_email_date`.
+The team is interested in what users do when they register, so validation, the portal fields and first emails use only the **onboarding window**: the first `ONBOARDING_WINDOW_DAYS` days (default 3) after the user's first event (their sign-up). Moesif is still searched over the last 30 days, to find the sign-up and for follow-ups. For a **follow-up**, the template depends on whether anything happened since `first_email_date`, and the next-step message uses the full history from sign-up to today.
+
+### Email classification
+
+The classifier's category is mapped to the four values the CSM PLG portal uses, and returned as `emailClassification` (a required portal field, always present):
+
+| Classifier says | `emailClassification` |
+|---|---|
+| `corporate` | corporate |
+| `personal` | personal |
+| `disposable`, `provider_testing` (e.g. `test@gmail.com`), `invalid` | disposable |
+| `unknown`, or anything else | unknown |
 
 ### How the outcome is decided
 
 | Order | Condition | Outcome | Tag | Moesif called? |
 |---|---|---|---|---|
-| 1 | Disposable email | Excluded | Disposable Domain | No |
+| 1 | Disposable email (including test and invalid addresses) | Excluded | Disposable Domain | No |
 | 2 | WSO2 domain | Excluded | WSO2 Domain | No |
-| 3 | `provider_testing` (e.g. `test@gmail.com`) | Excluded | Invalid Email | No |
-| 4 | Corporate email | Eligible | Corporate Domain | Yes (for the portal fields and draft) |
-| 5 | Personal email with meaningful activity | Eligible | Meaningful Product Activities | Yes |
-| 6 | Anything else | Monitored | — | Yes |
+| 3 | Corporate email | Eligible | Corporate Domain | Yes (for the portal fields and draft) |
+| 4 | Personal email with meaningful activity | Eligible | Meaningful Product Activities | Yes |
+| 5 | Anything else (including unknown) | Monitored | — | Yes |
 
-Rules 1–3 depend only on the email (`validation.ExcludeEarly`). "Meaningful activity" differs per product: Asgardeo counts an application created or an onboarding step reached; API Platform counts an API created, deployed, tested, promoted, a key generated or a gateway activated.
+Rules 1–2 depend only on the email (`validation.ExcludeEarly`). "Meaningful activity" differs per product: Asgardeo counts an application created or an onboarding step reached; API Platform counts an API created, deployed, tested, promoted, a key generated or a gateway activated.
 
 ### Portal fields
 
@@ -71,7 +81,7 @@ Rules 1–3 depend only on the email (`validation.ExcludeEarly`). "Meaningful ac
 |---|---|
 | `initialSessionDurationMinutes` | First login session. API Platform: first sign-in until the next sign-in or 30 minutes of inactivity. Asgardeo has no login events: first event until 30 minutes of inactivity |
 | `onboardingStatus` | **Completed** (guided setup finished), **Skipped** (Skip pressed), **Dropped Off** (started, left without skipping), **Unknown** |
-| `initialActivityLevel` | First match wins: **High** (API Platform only: building outside the quick start, or signing in again later), **Moderate** (setup completed), **Unknown** (no events, or skipped on the first step), **Low** (started and left), **None** (never used the guided setup) |
+| `initialActivityLevel` | First match wins: **High** (API Platform only: building outside the quick start, or signing in again later), **Moderate** (setup completed), **Unknown** (no events; API Platform: skipped on the first step; Asgardeo: onboarding skipped at any step), **Low** (started and left), **None** (never used the guided setup) |
 | `onboardingExitPoint` | `Completed`, `Skipped` for a first-step skip, otherwise the last step reached |
 | `onboardingCompletionTimeMinutes` | First onboarding event to completion; null unless Completed |
 
@@ -133,6 +143,6 @@ internal/redact/       shortens upstream error bodies before logging
 
 1. Production credential (or a Choreo connection) for the classification API; Stage uses a 10-minute sandbox key.
 2. Read-only Asgardeo Moesif key; the current one can also create and delete data and expires on 1 Dec 2026.
-3. A rate limit on the API (currently Unlimited on Stage) and CORS restricted to `GET`.
-4. Confirm how `unknown` and `invalid` classifications should be treated (currently Monitored).
-5. Confirm Asgardeo's "meaningful activity" definition with the team.
+3. CORS restricted to `GET`. Rate limiting is handled by Choreo (gateway throttling and Cloudflare), as in the PLG integration.
+4. Confirm Asgardeo's "meaningful activity" definition with the team.
+5. Activity rules for the remaining three SaaS products.

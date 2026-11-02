@@ -54,7 +54,7 @@ func TestPortalFields_Asgardeo(t *testing.T) {
 			portalAsgEv(ActionNameOrganizationCreated, 0, -1, ""),
 			portalAsgEv(ActionNameOnboardingStepCompleted, 1, 1, "app_name_entered"),
 			portalAsgEv(ActionNameOnboardingSkipped, 3, 2, "technology_selected"),
-		}, portal.StatusSkipped, portal.ActivityLow, "technology_selected", 3, nil},
+		}, portal.StatusSkipped, portal.ActivityUnknown, "technology_selected", 3, nil},
 		{"signed up, never opened the wizard", []RawHit{
 			portalAsgEv(ActionNameOrganizationCreated, 0, -1, ""),
 			portalAsgEv(ActionNameUserCreated, 50, -1, ""),
