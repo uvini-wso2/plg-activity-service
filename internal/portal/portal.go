@@ -29,14 +29,17 @@ const (
 	ExitCompleted = "Completed"
 )
 
-// Fields is returned as "portalFields" in the /validate response. Minutes
-// are null when they do not apply (no events, or onboarding not completed).
+// Fields are the onboarding portal fields, worked out from activity.
+// The JSON names are the CSM PLG portal's field names, exactly as the
+// portal shows them (mentor decision, 2026-11-02), so the portal can map
+// them one to one. Minutes are null when they do not apply (no events, or
+// onboarding not completed).
 type Fields struct {
-	InitialSessionDurationMinutes   *int   `json:"initialSessionDurationMinutes"`
-	InitialActivityLevel            string `json:"initialActivityLevel"`
-	OnboardingStatus                string `json:"onboardingStatus"`
-	OnboardingExitPoint             string `json:"onboardingExitPoint"`
-	OnboardingCompletionTimeMinutes *int   `json:"onboardingCompletionTimeMinutes"`
+	InitialSessionDurationMinutes   *int   `json:"Initial Session Duration (Minutes)"`
+	InitialActivityLevel            string `json:"Initial Activity Level"`
+	OnboardingStatus                string `json:"Onboarding Status"`
+	OnboardingExitPoint             string `json:"Onboarding Exit Point"`
+	OnboardingCompletionTimeMinutes *int   `json:"Onboarding Completion Time (Minutes)"`
 }
 
 // NoActivity is the result when there are no events at all.

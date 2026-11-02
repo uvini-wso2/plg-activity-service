@@ -90,7 +90,7 @@ paths:
                       - apim
                   activity:
                     type: object
-                    description: "productActivity, firstSeen, lastActivity, eventsFound and more; fields differ by product."
+                    description: "productActivity, firstSeen, country, eventsFound and more; fields differ by product."
                     additionalProperties: true
         "400":
           description: "Missing or unknown product, missing company_id, or an invalid parameter"
@@ -159,57 +159,54 @@ components:
       type: object
       required:
         - product
-        - outcome
-        - tags
-        - emailClassification
+        - portalFields
       properties:
         product:
           type: string
           enum:
             - asgardeo
             - apim
-        outcome:
+        organizationName:
+          type: string
+          description: "Absent when the prospect was excluded by email alone (Moesif is not called)."
+        firstSeen:
+          type: string
+          description: "The first event in the onboarding window, in Sri Lankan time. Absent when the prospect was excluded by email alone."
+        portalFields:
+          $ref: "#/components/schemas/PortalFields"
+    PortalFields:
+      type: object
+      description: "Everything the CSM PLG portal stores for a prospect, under the portal's own field names. The five onboarding fields are absent when the prospect was excluded by email alone."
+      required:
+        - Email Classification
+        - Outcome
+        - Tags
+      properties:
+        Email Classification:
+          type: string
+          description: "Test and invalid addresses count as Disposable; Unknown means the classifier could not decide."
+          enum:
+            - Corporate
+            - Personal
+            - Disposable
+            - Unknown
+        Outcome:
           type: string
           enum:
             - PLG CS Eligible
             - PLG CS Monitored
             - PLG CS Excluded
-        tags:
+        Tags:
           type: array
           items:
             type: string
           example:
             - Corporate Domain
-        email:
-          type: string
-        domain:
-          type: string
-        emailClassification:
-          type: string
-          description: "The email category, a required CSM PLG portal field. Test and invalid addresses count as disposable; unknown means the classifier could not decide. Always returned, even for Excluded prospects."
-          enum:
-            - corporate
-            - personal
-            - disposable
-            - unknown
-        organizationName:
-          type: string
-        firstSeen:
-          type: string
-          description: "Sri Lankan time. Absent when the prospect was excluded by email alone."
-        lastActivity:
-          type: string
-        portalFields:
-          $ref: "#/components/schemas/PortalFields"
-    PortalFields:
-      type: object
-      description: "The CSM portal's onboarding fields, worked out from Moesif events. Absent when the prospect was excluded by email alone."
-      properties:
-        initialSessionDurationMinutes:
+        Initial Session Duration (Minutes):
           type: integer
           nullable: true
           description: "First login session (API Platform: until the next sign-in or 30 minutes of inactivity; Asgardeo: until 30 minutes of inactivity). Null when there are no events."
-        initialActivityLevel:
+        Initial Activity Level:
           type: string
           enum:
             - None
@@ -217,17 +214,17 @@ components:
             - Moderate
             - High
             - Unknown
-        onboardingStatus:
+        Onboarding Status:
           type: string
           enum:
             - Skipped
             - Dropped Off
             - Completed
             - Unknown
-        onboardingExitPoint:
+        Onboarding Exit Point:
           type: string
-          description: "\"Completed\", \"Skipped\" for a first-step skip, otherwise the last step reached. Empty when Unknown."
-        onboardingCompletionTimeMinutes:
+          description: "Completed, Skipped for a first-step skip, otherwise the last step reached. Empty when Unknown."
+        Onboarding Completion Time (Minutes):
           type: integer
           nullable: true
           description: "First onboarding event to completion. Null unless Completed."
@@ -235,8 +232,6 @@ components:
       type: object
       required:
         - product
-        - outcome
-        - tags
         - emailClassification
       properties:
         product:
@@ -244,16 +239,6 @@ components:
           enum:
             - asgardeo
             - apim
-        outcome:
-          type: string
-          enum:
-            - PLG CS Eligible
-            - PLG CS Monitored
-            - PLG CS Excluded
-        tags:
-          type: array
-          items:
-            type: string
         emailClassification:
           type: string
           description: "The email category, a required CSM PLG portal field. Test and invalid addresses count as disposable; unknown means the classifier could not decide. Always returned, even for Excluded prospects."

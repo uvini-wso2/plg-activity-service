@@ -18,6 +18,9 @@ type prospectRequest struct {
 	source      ProductSource
 	companyID   string
 	email       string
+	// fullHistory: read sign-up to today instead of only the onboarding
+	// window (follow-up emails, 2026-10-28).
+	fullHistory bool
 }
 
 // parseLookup reads the required product and company_id. On a missing or
@@ -114,23 +117,35 @@ func assessProspect(w http.ResponseWriter, req prospectRequest, classifier class
 	return a, true
 }
 
-// validateResponse is the /validate response, kept short (mentor decision,
-// 2026-10-23): the outcome, the email classification, who and when, and
-// the portal fields. emailClassification is a required CSM PLG portal
-// field (2026-10-30), so it is always returned, even for Excluded
-// prospects. Everything after it is absent when the prospect was excluded
-// by email alone, because Moesif is then never called.
+// validateResponse is the /validate response (mentor decisions,
+// 2026-10-23 and 2026-11-02): who and when, and everything the CSM PLG
+// portal stores, together in portalFields under the portal's own field
+// names. organizationName and firstSeen are absent when the prospect was
+// excluded by email alone, because Moesif is then never called.
+//
+// REMOVED (2026-11-02): email and domain (the portal already has them) and
+// lastActivity (it changes after every new event, so a stored value becomes
+// misleading). Outcome, tags and the email classification moved into
+// portalFields.
 type validateResponse struct {
-	Product             string             `json:"product"`
-	Outcome             validation.Outcome `json:"outcome"`
-	Tags                []string           `json:"tags"`
-	Email               string             `json:"email"`
-	Domain              string             `json:"domain"`
-	EmailClassification string             `json:"emailClassification"`
-	OrganizationName    string             `json:"organizationName,omitempty"`
-	FirstSeen           string             `json:"firstSeen,omitempty"`
-	LastActivity        string             `json:"lastActivity,omitempty"`
-	PortalFields        *portal.Fields     `json:"portalFields,omitempty"`
+	Product          string               `json:"product"`
+	OrganizationName string               `json:"organizationName,omitempty"`
+	FirstSeen        string               `json:"firstSeen,omitempty"`
+	PortalFields     validatePortalFields `json:"portalFields"`
+}
+
+// validatePortalFields holds every value the CSM PLG portal stores for a
+// prospect. The JSON names are the portal's field names.
+//
+// ASSUMED (2026-11-02): "Email Classification", "Outcome" and "Tags" are
+// the portal's names for these three fields; confirm and change here. The
+// onboarding fields (portal.Fields) are left out when the prospect was
+// excluded by email alone, since Moesif is not called.
+type validatePortalFields struct {
+	EmailClassification string             `json:"Email Classification"`
+	Outcome             validation.Outcome `json:"Outcome"`
+	Tags                []string           `json:"Tags"`
+	*portal.Fields
 }
 
 // Validate handles GET /validate?product=asgardeo|apim&company_id=...&email=...
@@ -149,18 +164,17 @@ func Validate(products Products, classifier classificationClient) http.HandlerFu
 		}
 
 		resp := validateResponse{
-			Product:             req.productName,
-			Outcome:             a.result.Outcome,
-			Tags:                a.result.Tags,
-			Email:               req.email,
-			Domain:              a.domain,
-			EmailClassification: a.category,
+			Product: req.productName,
+			PortalFields: validatePortalFields{
+				EmailClassification: validation.PortalCategoryLabel(a.category),
+				Outcome:             a.result.Outcome,
+				Tags:                a.result.Tags,
+			},
 		}
 		if a.act != nil {
 			resp.OrganizationName = a.act.organizationName
 			resp.FirstSeen = a.act.firstSeen
-			resp.LastActivity = a.act.lastActivity
-			resp.PortalFields = &a.act.portalFields
+			resp.PortalFields.Fields = &a.act.portalFields
 		}
 
 		w.Header().Set("Content-Type", "application/json")

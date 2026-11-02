@@ -1,8 +1,13 @@
 package moesif
 
+import "time"
+
 // FilterCriteria describes what subset of Moesif events to retrieve.
 // At least one of CompanyID or UserID must be set.
 type FilterCriteria struct {
+	// Window, when set, limits the search to the first event + Window
+	// (the onboarding window); zero reads the full history (2026-11-02).
+	Window    time.Duration
 	CompanyID string // Moesif "company_id" — optional if UserID is set
 	UserID    string // Moesif "user_id" — optional if CompanyID is set
 	// ActionTypes optionally restricts results to specific action names.

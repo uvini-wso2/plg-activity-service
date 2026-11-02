@@ -26,3 +26,21 @@ func NormalizeCategory(raw string) string {
 		return CategoryUnknown
 	}
 }
+
+// PortalCategoryLabel turns a normalized category into the label the CSM PLG
+// portal shows for the email classification field.
+//
+// ASSUMED (2026-11-02): the portal's option labels are capitalised like its
+// other single-select fields; confirm against the portal and change here.
+func PortalCategoryLabel(category string) string {
+	switch category {
+	case CategoryCorporate:
+		return "Corporate"
+	case CategoryPersonal:
+		return "Personal"
+	case CategoryDisposable:
+		return "Disposable"
+	default:
+		return "Unknown"
+	}
+}

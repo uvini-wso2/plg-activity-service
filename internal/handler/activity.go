@@ -12,7 +12,7 @@ import (
 // in one place and is not mixed into validation. It reads Moesif with the
 // selected product's key and applies that product's rules.
 func lookUpActivity(req prospectRequest) (*activity, error) {
-	return req.source.load(req.companyID)
+	return req.source.load(req.companyID, req.fullHistory)
 }
 
 // Activity handles GET /activity?product=asgardeo|apim&company_id=...

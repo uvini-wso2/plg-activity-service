@@ -175,7 +175,7 @@ func TestEvents_ResponseFieldNames(t *testing.T) {
 		t.Fatalf("failed to parse response JSON: %v", err)
 	}
 
-	requiredTopLevel := []string{"firstSeen", "lastActivity", "productActivity", "eventsFound"}
+	requiredTopLevel := []string{"firstSeen", "productActivity", "eventsFound"}
 	for _, field := range requiredTopLevel {
 		if _, ok := body[field]; !ok {
 			t.Errorf("expected response to contain field %q, but it was missing", field)

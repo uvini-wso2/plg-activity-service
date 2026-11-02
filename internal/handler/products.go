@@ -25,7 +25,9 @@ type Products map[string]ProductSource
 type ProductSource struct {
 	emailProduct email.Product
 	// load reads a company's activity from Moesif (see lookUpActivity).
-	load func(companyID string) (*activity, error)
+	// fullHistory reads sign-up to today (follow-up emails); otherwise only
+	// the onboarding window is read.
+	load func(companyID string, fullHistory bool) (*activity, error)
 }
 
 // activity is one product's view of a prospect, built from its Moesif events.
@@ -33,7 +35,7 @@ type activity struct {
 	// summary is the full activity list, returned by /activity.
 	summary any
 	// Short facts returned by /validate.
-	organizationName, firstSeen, lastActivity string
+	organizationName, firstSeen string
 	// portalFields are the CSM PLG portal's onboarding fields (2026-10-23).
 	portalFields portal.Fields
 	// classify applies the product's outcome rules.
@@ -52,10 +54,21 @@ func (p Products) names() string {
 	return strings.Join(names, ", ")
 }
 
-// lookbackFrom is how far back Moesif is searched. It is wider than the
-// onboarding window so the user's sign-up can be found, and so follow-ups
-// see the user's full history.
-const lookbackFrom = "-30d"
+// lookbackFrom is how far back Moesif is searched for the company's first
+// event (its sign-up). Events are read oldest first, and for validation the
+// search stops at the end of the onboarding window, so a long lookback
+// does not mean reading more events (CHANGED from -30d, 2026-11-02, so the
+// real sign-up is found for accounts older than 30 days).
+const lookbackFrom = "-90d"
+
+// windowFor is the Moesif search window: the onboarding window, or none
+// (read everything up to the 1000-event cap) for a follow-up's full history.
+func windowFor(window time.Duration, fullHistory bool) time.Duration {
+	if fullHistory {
+		return 0
+	}
+	return window
+}
 
 // DefaultOnboardingWindow: validation, the portal fields and first emails
 // look only at the first days after sign-up (team lead decision,
@@ -67,8 +80,8 @@ const DefaultOnboardingWindow = 3 * 24 * time.Hour
 func AsgardeoSource(client eventsClient, window time.Duration) ProductSource {
 	return ProductSource{
 		emailProduct: email.ProductAsgardeo,
-		load: func(companyID string) (*activity, error) {
-			result, err := client.Search(moesif.FilterCriteria{CompanyID: companyID, From: lookbackFrom, To: "now"})
+		load: func(companyID string, fullHistory bool) (*activity, error) {
+			result, err := client.Search(moesif.FilterCriteria{CompanyID: companyID, From: lookbackFrom, To: "now", Window: windowFor(window, fullHistory)})
 			if err != nil {
 				return nil, err
 			}
@@ -80,7 +93,6 @@ func AsgardeoSource(client eventsClient, window time.Duration) ProductSource {
 			return &activity{
 				organizationName: summary.OrganizationName,
 				firstSeen:        summary.FirstSeen,
-				lastActivity:     summary.LastActivity,
 				summary: struct {
 					moesif.Summary
 					EventsFound int `json:"eventsFound"`
@@ -117,8 +129,8 @@ func AsgardeoSource(client eventsClient, window time.Duration) ProductSource {
 func APIMSource(client apimClient, window time.Duration) ProductSource {
 	return ProductSource{
 		emailProduct: email.ProductAPIM,
-		load: func(companyID string) (*activity, error) {
-			result, err := client.Search(apim.FilterCriteria{CompanyID: companyID, From: lookbackFrom, To: "now"})
+		load: func(companyID string, fullHistory bool) (*activity, error) {
+			result, err := client.Search(apim.FilterCriteria{CompanyID: companyID, From: lookbackFrom, To: "now", Window: windowFor(window, fullHistory)})
 			if err != nil {
 				return nil, err
 			}
@@ -130,7 +142,6 @@ func APIMSource(client apimClient, window time.Duration) ProductSource {
 			return &activity{
 				organizationName: summary.OrganizationName,
 				firstSeen:        summary.FirstSeen,
-				lastActivity:     summary.LastActivity,
 				summary:          summary,
 				portalFields:     apim.PortalFields(onboarding),
 				classify: func(ec validation.EmailClassification) validation.Result {

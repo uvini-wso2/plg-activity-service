@@ -30,13 +30,15 @@ func (c *routeAsgardeoClient) Search(moesif.FilterCriteria) (moesif.SearchRespon
 }
 
 type routeAPIMClient struct {
-	resp  apim.SearchResponse
-	err   error
-	calls int
+	resp     apim.SearchResponse
+	err      error
+	calls    int
+	criteria apim.FilterCriteria
 }
 
-func (c *routeAPIMClient) Search(apim.FilterCriteria) (apim.SearchResponse, error) {
+func (c *routeAPIMClient) Search(criteria apim.FilterCriteria) (apim.SearchResponse, error) {
 	c.calls++
+	c.criteria = criteria
 	return c.resp, c.err
 }
 
@@ -137,22 +139,23 @@ func TestValidate_ExcludedByEmailSkipsMoesif(t *testing.T) {
 				if rec.Code != http.StatusOK {
 					t.Fatalf("expected 200, got %d", rec.Code)
 				}
-				tags, _ := body["tags"].([]any)
-				if body["outcome"] != "PLG CS Excluded" || len(tags) != 1 || tags[0] != c.tag {
-					t.Errorf("got outcome=%v tags=%v, want Excluded / %s", body["outcome"], tags, c.tag)
+				pf := portalFields(body)
+				tags, _ := pf["Tags"].([]any)
+				if pf["Outcome"] != "PLG CS Excluded" || len(tags) != 1 || tags[0] != c.tag {
+					t.Errorf("got Outcome=%v Tags=%v, want Excluded / %s", pf["Outcome"], tags, c.tag)
 				}
 				if f.moesifCalls() != 0 {
 					t.Error("Moesif must not be called for a prospect excluded by email")
 				}
-				if _, present := body["portalFields"]; present {
-					t.Error("no portalFields expected when Moesif was not called")
+				if _, present := pf["Initial Activity Level"]; present {
+					t.Error("no onboarding fields expected when Moesif was not called")
 				}
-				want := "disposable"
+				want := "Disposable"
 				if c.tag == "WSO2 Domain" {
-					want = "corporate"
+					want = "Corporate"
 				}
-				if body["emailClassification"] != want {
-					t.Errorf("emailClassification = %v, want %s (always returned)", body["emailClassification"], want)
+				if pf["Email Classification"] != want {
+					t.Errorf("Email Classification = %v, want %s (always returned)", pf["Email Classification"], want)
 				}
 			})
 		}
@@ -163,11 +166,16 @@ func TestValidate_ExcludedByEmailSkipsMoesif(t *testing.T) {
 func TestValidate_CorporateReadsActivity(t *testing.T) {
 	f := newRouteFixture(classification.CategoryCorporate, "acme.com")
 	rec, body := f.validate(t, "product=apim&company_id=c1&email=jane@acme.com")
-	if rec.Code != http.StatusOK || body["outcome"] != "PLG CS Eligible" || body["product"] != "apim" {
+	if rec.Code != http.StatusOK || portalFields(body)["Outcome"] != "PLG CS Eligible" || body["product"] != "apim" {
 		t.Fatalf("got %d %v", rec.Code, body)
 	}
-	if body["emailClassification"] != "corporate" {
-		t.Errorf("emailClassification = %v, want corporate", body["emailClassification"])
+	if portalFields(body)["Email Classification"] != "Corporate" {
+		t.Errorf("Email Classification = %v, want Corporate", portalFields(body)["Email Classification"])
+	}
+	for _, field := range []string{"email", "domain", "lastActivity", "outcome", "tags", "emailClassification"} {
+		if _, present := body[field]; present {
+			t.Errorf("%s was removed from /validate (2026-11-02)", field)
+		}
 	}
 	if f.apimClient.calls != 1 || f.classifier.calls != 1 {
 		t.Errorf("expected one Moesif call and one classification (moesif=%d, classify=%d)", f.apimClient.calls, f.classifier.calls)
@@ -175,8 +183,8 @@ func TestValidate_CorporateReadsActivity(t *testing.T) {
 	if _, present := body["activity"]; present {
 		t.Error("the full activity list belongs to /activity, not /validate")
 	}
-	fields, _ := body["portalFields"].(map[string]any)
-	if fields == nil || fields["initialActivityLevel"] != "Unknown" || fields["onboardingStatus"] != "Unknown" {
+	fields := portalFields(body)
+	if fields["Initial Activity Level"] != "Unknown" || fields["Onboarding Status"] != "Unknown" {
 		t.Errorf("expected portalFields for an account with no events (Unknown), got %v", body["portalFields"])
 	}
 }
@@ -220,8 +228,13 @@ func TestValidate_UpstreamErrors(t *testing.T) {
 func TestGenerateEmail_ExcludedSkipsMoesifAndDraft(t *testing.T) {
 	f := newRouteFixture(classification.CategoryDisposable, "temp.io")
 	rec, body := f.generate(t, "product=apim&company_id=c1&email=x@temp.io")
-	if rec.Code != http.StatusOK || body["outcome"] != "PLG CS Excluded" {
+	if rec.Code != http.StatusOK || body["note"] != "email generation skipped for Excluded prospects" {
 		t.Fatalf("got %d %v", rec.Code, body)
+	}
+	for _, field := range []string{"outcome", "tags"} {
+		if _, present := body[field]; present {
+			t.Errorf("%s belongs to /validate, not /generate-email (2026-11-02)", field)
+		}
 	}
 	if _, present := body["template"]; present {
 		t.Error("no draft expected for an Excluded prospect")
@@ -309,8 +322,8 @@ func TestValidate_UsesOnlyTheOnboardingWindow(t *testing.T) {
 		{Source: apim.RawSource{ActionName: apim.ActionNameComponentDeployed, Metadata: apim.RawMetadata{Location: "component-form"}, Request: apim.RawRequest{Time: "2026-10-20T05:00:00.000"}}},
 	}, Total: 2}}
 	_, body := f.validate(t, "product=apim&company_id=c1&email=jane@acme.com")
-	fields, _ := body["portalFields"].(map[string]any)
-	if fields == nil || fields["initialActivityLevel"] != "None" {
+	fields := portalFields(body)
+	if fields["Initial Activity Level"] != "None" {
 		t.Errorf("activity 7 days after sign-up should be ignored (want None), got %v", body["portalFields"])
 	}
 }
@@ -333,10 +346,38 @@ func TestGenerateEmail_FollowUpSeesActivityAfterTheWindow(t *testing.T) {
 func TestValidate_UnknownEmailIsMonitored(t *testing.T) {
 	f := newRouteFixture("unknown", "odd.io")
 	_, body := f.validate(t, "product=apim&company_id=c1&email=x@odd.io")
-	if body["outcome"] != "PLG CS Monitored" || body["emailClassification"] != "unknown" {
-		t.Errorf("got outcome=%v emailClassification=%v, want Monitored / unknown", body["outcome"], body["emailClassification"])
+	if pf := portalFields(body); pf["Outcome"] != "PLG CS Monitored" || pf["Email Classification"] != "Unknown" {
+		t.Errorf("got Outcome=%v Email Classification=%v, want Monitored / Unknown", pf["Outcome"], pf["Email Classification"])
 	}
 	if f.apimClient.calls != 1 {
 		t.Error("an unknown email should still be looked up in Moesif")
+	}
+}
+
+// portalFields returns the /validate response's portalFields block, keyed by
+// the CSM PLG portal's field names (2026-11-02).
+func portalFields(body map[string]any) map[string]any {
+	pf, _ := body["portalFields"].(map[string]any)
+	if pf == nil {
+		return map[string]any{}
+	}
+	return pf
+}
+
+// Validation and first emails read only the onboarding window; a follow-up
+// reads the full history from sign-up (2026-11-02).
+func TestSearchWindowPerRequest(t *testing.T) {
+	f := newRouteFixture(classification.CategoryCorporate, "acme.com")
+	f.validate(t, "product=apim&company_id=c1&email=jane@acme.com")
+	if f.apimClient.criteria.Window != DefaultOnboardingWindow || f.apimClient.criteria.From != "-90d" {
+		t.Errorf("validate: want the onboarding window over a -90d lookback, got %+v", f.apimClient.criteria)
+	}
+	f.generate(t, "product=apim&company_id=c1&email=jane@acme.com")
+	if f.apimClient.criteria.Window != DefaultOnboardingWindow {
+		t.Errorf("first email: want the onboarding window, got %v", f.apimClient.criteria.Window)
+	}
+	f.generate(t, "product=apim&company_id=c1&email=jane@acme.com&first_email_date=2026-10-10")
+	if f.apimClient.criteria.Window != 0 {
+		t.Errorf("follow-up: want the full history (no window), got %v", f.apimClient.criteria.Window)
 	}
 }

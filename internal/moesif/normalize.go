@@ -94,9 +94,9 @@ type Summary struct {
 	// handled internally by the handler) — omitted here entirely.
 	AccountOwnerEmail string          `json:"-"`
 	FirstSeen         string          `json:"firstSeen"`
-	LastActivity      string          `json:"lastActivity"`
+	LastActivity      string          `json:"-"`
 	Timezone          string          `json:"timezone,omitempty"`
-	CountryName       string          `json:"countryName,omitempty"`
+	CountryName       string          `json:"country,omitempty"`
 	ProductActivity   ProductActivity `json:"productActivity"`
 }
 

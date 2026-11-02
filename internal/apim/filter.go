@@ -1,7 +1,12 @@
 package apim
 
+import "time"
+
 // FilterCriteria holds the parameters used to build a Moesif search query.
 type FilterCriteria struct {
+	// Window, when set, limits the search to the first event + Window
+	// (the onboarding window); zero reads the full history (2026-11-02).
+	Window    time.Duration
 	CompanyID string
 	UserID    string
 	From      string

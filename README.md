@@ -48,7 +48,7 @@ curl "http://localhost:8081/activity?product=apim&company_id=<id>"
 
 ### Which activity is used
 
-The team is interested in what users do when they register, so validation, the portal fields and first emails use only the **onboarding window**: the first `ONBOARDING_WINDOW_DAYS` days (default 3) after the user's first event (their sign-up). Moesif is still searched over the last 30 days, to find the sign-up and for follow-ups. For a **follow-up**, the template depends on whether anything happened since `first_email_date`, and the next-step message uses the full history from sign-up to today.
+The team is interested in what users do when they register, so validation, the portal fields and first emails use only the **onboarding window**: the first `ONBOARDING_WINDOW_DAYS` days (default 3) after the user's first event (their sign-up). Moesif is searched over the last 90 days, oldest event first, so the real sign-up is found; for validation and first emails the search stops at the end of the onboarding window. For a **follow-up**, the template depends on whether anything happened since `first_email_date`, and the next-step message uses the full history from sign-up to today.
 
 ### Email classification
 

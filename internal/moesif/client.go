@@ -107,19 +107,23 @@ func (c *Client) SearchEvents(from, to string, postFilter map[string]interface{}
 }
 
 // Search combines BuildPostFilter and SearchEvents, then paginates through
-// all matching pages (up to maxPages) using Moesif's documented
-// keyset/seek pagination, returning every hit combined into one
-// SearchResponse. Total always reflects Moesif's true total count, even
-// if the number of Hits actually retrieved is capped by maxPages.
+// matching pages (up to maxPages) using Moesif's documented keyset/seek
+// pagination, returning the hits combined into one SearchResponse.
+//
+// CHANGED (2026-11-02, mentor decision): events are fetched OLDEST FIRST,
+// so the first hit is the company's real first event (its sign-up) and the
+// onboarding window is never cut off by the 1000-event cap. When
+// criteria.Window is set, paging stops as soon as events pass first event +
+// Window, so only the onboarding window is read; Total is then the number
+// of hits kept. With no Window (follow-up emails), every page up to the cap
+// is read and Total is Moesif's own count.
 func (c *Client) Search(criteria FilterCriteria) (SearchResponse, error) {
 	postFilter := BuildPostFilter(criteria)
 
-	// Sort by request time, descending — matches Moesif's own pagination
-	// example and ensures the most recent events are processed first.
 	sort := []map[string]interface{}{
 		{
 			"request.time": map[string]interface{}{
-				"order":         "desc",
+				"order":         "asc",
 				"unmapped_type": "string",
 			},
 		},
@@ -128,7 +132,9 @@ func (c *Client) Search(criteria FilterCriteria) (SearchResponse, error) {
 	var allHits []RawHit
 	var total int
 	var searchAfter []interface{}
+	var windowEnd time.Time
 
+pages:
 	for page := 0; page < maxPages; page++ {
 		raw, err := c.SearchEvents(criteria.From, criteria.To, postFilter, sort, searchAfter)
 		if err != nil {
@@ -144,7 +150,20 @@ func (c *Client) Search(criteria FilterCriteria) (SearchResponse, error) {
 			total = resp.Result.Total
 		}
 
-		allHits = append(allHits, resp.Result.Hits...)
+		for _, hit := range resp.Result.Hits {
+			if criteria.Window > 0 {
+				if t, err := parseMoesifTime(hit.Source.Request.Time); err == nil {
+					if windowEnd.IsZero() {
+						windowEnd = t.Add(criteria.Window)
+					}
+					if t.After(windowEnd) {
+						// Oldest first: every later hit is outside the window too.
+						break pages
+					}
+				}
+			}
+			allHits = append(allHits, hit)
+		}
 
 		if len(resp.Result.Hits) < pageSize {
 			// Fewer than a full page came back — no more pages exist.
@@ -159,6 +178,9 @@ func (c *Client) Search(criteria FilterCriteria) (SearchResponse, error) {
 		searchAfter = lastHit.Sort
 	}
 
+	if criteria.Window > 0 {
+		total = len(allHits)
+	}
 	return SearchResponse{
 		Result: HitsResult{Hits: allHits, Total: total},
 	}, nil
