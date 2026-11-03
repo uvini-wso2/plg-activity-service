@@ -1,14 +1,16 @@
 # PLG Activity Service
 
-The PLG CS team checks every new sign-up by hand: they classify the user's email and look up their product activity in Moesif to decide whether to reach out. This Go service automates that, in three milestones:
+WSO2's SaaS products have a low conversion rate from sign-ups to customers, so the PLG CS team helps new users experience each product's value. This Go service automates the first step of that work, validating each new sign-up and its early product activity, in three milestones:
 
 1. **Classify** the email through the PLG email classification API. Disposable (including test and invalid addresses) and WSO2 emails are excluded straight away.
 2. **Validate** product activity: read what the user did in their first days after sign-up (registration, quick start, onboarding) and decide whether they are **Eligible** or **Monitored**.
 3. **Generate** a draft outreach email (an extra output) for a CS engineer to review and send.
 
-The service only reads data and returns results. It never sends emails, stores data or changes anything. Products: **Asgardeo** and **API Platform** (`apim`).
+The service only reads data and returns results. It never sends emails, stores data or changes anything.
 
-**Status (23 Oct 2026):** all three milestones run on Choreo **Stage**. Production is waiting on the security review and the open items below.
+**Products:** the service is built for **all WSO2 SaaS products**; each product is added as one entry selected by the `product` parameter. It is **currently live for Asgardeo** (`asgardeo`) **and API Platform** (`apim`); the remaining products will be added with their own Moesif keys and activity rules.
+
+**Status (3 Nov 2026):** all three milestones run on Choreo **Stage**; sign-up validation is planned to go live in mid-November, after the security review and the open items below.
 
 ---
 
@@ -32,7 +34,7 @@ curl "http://localhost:8081/activity?product=apim&company_id=<id>"
 
 | Route | Purpose |
 |---|---|
-| `GET /validate` | Milestones 01 and 02: outcome, tags and the portal fields (short response) |
+| `GET /validate` | Milestones 01 and 02: the CSM PLG portal fields, including outcome, tags and email classification |
 | `GET /generate-email` | Milestone 03: a draft email (runs 01 and 02 first) |
 | `GET /activity` | The full activity list for the onboarding window, behind the portal fields (Moesif only, no classification) |
 | `GET /health` | `{"status":"ok"}` |
@@ -41,7 +43,7 @@ curl "http://localhost:8081/activity?product=apim&company_id=<id>"
 
 | Param | Required | Notes |
 |---|---|---|
-| `product` | Yes | `asgardeo` or `apim`. Selects the Moesif key and the product's activity rules |
+| `product` | Yes | The SaaS product: currently `asgardeo` or `apim`. Selects the Moesif key and the product's activity rules |
 | `company_id` | Yes | Moesif company (organisation) identifier |
 | `email` | Yes (not used by `/activity`) | Sent by the portal with the company ID, since cloud products do not store it. Classified first, so excluded emails skip Moesif |
 | `first_email_date` | `generate-email` only | `YYYY-MM-DD`. Turns the draft into a follow-up |
@@ -52,9 +54,9 @@ The team is interested in what users do when they register, so validation, the p
 
 ### Email classification
 
-The classifier's category is mapped to the four values the CSM PLG portal uses, and returned as `emailClassification` (a required portal field, always present):
+The classifier's category is mapped to the four values the CSM PLG portal uses. It is returned as `Email Classification` in `/validate`'s `portalFields` and as `emailClassification` in `/generate-email` (a required portal field, always present):
 
-| Classifier says | `emailClassification` |
+| Classifier says | Returned as |
 |---|---|
 | `corporate` | corporate |
 | `personal` | personal |
@@ -75,15 +77,15 @@ Rules 1–2 depend only on the email (`validation.ExcludeEarly`). "Meaningful ac
 
 ### Portal fields
 
-`/validate` returns `portalFields`, the onboarding fields the CS team used to fill in by hand in the CSM portal, with the portal's exact labels. `initialActivityLevel` summarises the activity, so the full activity list is not in `/validate`; use `/activity` for it. Portal fields are absent when a prospect is excluded by email alone (Moesif is not called).
+`/validate` returns `portalFields`: everything the CSM PLG portal stores for a prospect, under the portal's own field names (`Email Classification`, `Outcome`, `Tags` and the five onboarding fields below). The activity level summarises the activity, so the full activity list is not in `/validate`; use `/activity` for it. The onboarding fields are absent when a prospect is excluded by email alone (Moesif is not called).
 
 | Field | How it is worked out |
 |---|---|
-| `initialSessionDurationMinutes` | First login session. API Platform: first sign-in until the next sign-in or 30 minutes of inactivity. Asgardeo has no login events: first event until 30 minutes of inactivity |
-| `onboardingStatus` | **Completed** (guided setup finished), **Skipped** (Skip pressed), **Dropped Off** (started, left without skipping), **Unknown** |
-| `initialActivityLevel` | First match wins: **High** (API Platform only: building outside the quick start, or signing in again later), **Moderate** (setup completed), **Unknown** (no events; API Platform: skipped on the first step; Asgardeo: onboarding skipped at any step), **Low** (started and left), **None** (never used the guided setup) |
-| `onboardingExitPoint` | `Completed`, `Skipped` for a first-step skip, otherwise the last step reached |
-| `onboardingCompletionTimeMinutes` | First onboarding event to completion; null unless Completed |
+| Initial Session Duration (Minutes) | First login session. API Platform: first sign-in until the next sign-in or 30 minutes of inactivity. Asgardeo has no login events: first event until 30 minutes of inactivity |
+| Onboarding Status | **Completed** (guided setup finished), **Skipped** (Skip pressed), **Dropped Off** (started, left without skipping), **Unknown** |
+| Initial Activity Level | First match wins: **High** (API Platform only: building outside the quick start, or signing in again later), **Moderate** (setup completed), **Unknown** (no events; API Platform: skipped on the first step; Asgardeo: onboarding skipped at any step), **Low** (started and left), **None** (never used the guided setup) |
+| Onboarding Exit Point | `Completed`, `Skipped` for a first-step skip, otherwise the last step reached |
+| Onboarding Completion Time (Minutes) | First onboarding event to completion; null unless Completed |
 
 ### Email generation
 
@@ -132,7 +134,7 @@ cmd/server/            server and route registration
 internal/handler/      /validate, /generate-email, /activity; products.go maps `product` to its source
 internal/portal/       portal field labels and session timing
 internal/validation/   outcome rules (ExcludeEarly, Classify) shared by all products
-internal/moesif/       Asgardeo activity
+internal/moesif/       Asgardeo activity (one package per product)
 internal/apim/         API Platform activity
 internal/classification/  classification API client
 internal/email/        templates, template choice, stage tip (Claude)

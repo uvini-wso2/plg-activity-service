@@ -1,7 +1,7 @@
 openapi: 3.0.1
 info:
   title: PLG Activity Service
-  description: "Automates the PLG CS team's checks on new sign-ups: (01) classifies the email, (02) validates product activity from Moesif, and (03, an extra output) drafts an outreach email. One route per job; the product query parameter selects Asgardeo or API Platform."
+  description: "Automates the PLG CS team's checks on new sign-ups to WSO2's SaaS products: (01) classifies the email, (02) validates product activity from Moesif, and (03, an extra output) drafts an outreach email. Built for all WSO2 SaaS products, selected by the product query parameter; currently live for Asgardeo and API Platform."
   version: 1.0.0
 paths:
   /validate:
@@ -125,7 +125,7 @@ components:
       name: product
       in: query
       required: true
-      description: "Which product's activity to check. Selects the Moesif key and the product's activity rules."
+      description: "Which WSO2 SaaS product's activity to check. Selects the Moesif key and the product's activity rules. Currently asgardeo and apim; more products will be added."
       schema:
         type: string
         enum:
