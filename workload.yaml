@@ -1,0 +1,12 @@
+apiVersion: openchoreo.dev/v1alpha1
+metadata:
+  name: plg-activity-service
+endpoints:
+- name: plg-activity
+  displayName: PLG Activity Service
+  port: 8081
+  type: HTTP
+  basePath: /
+  visibility:
+  - external
+  schemaFile: openapi.yaml
